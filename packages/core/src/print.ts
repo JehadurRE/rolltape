@@ -1,0 +1,62 @@
+import type { Statement, TapeDocument } from "./ast.js";
+import { formatBytes, formatDuration } from "./units.js";
+import { quoteTape } from "./selector.js";
+
+export function printStatement(statement: Statement): string {
+  switch (statement.type) {
+    case "output":
+      return `Output ${statement.files.join(" ")}`;
+    case "set":
+      return `Set ${statement.key} ${statement.value}`;
+    case "goto":
+      return `Goto ${statement.url}`;
+    case "click":
+      return `Click ${quoteTape(statement.target)}`;
+    case "type": {
+      const delay = statement.delayMs !== undefined ? ` ${formatDuration(statement.delayMs)}` : "";
+      if (statement.target) return `Type ${quoteTape(statement.target)} ${quoteTape(statement.text)}${delay}`;
+      return `Type ${quoteTape(statement.text)}${delay}`;
+    }
+    case "key":
+      return `Key ${statement.key}`;
+    case "hover":
+      return `Hover ${quoteTape(statement.target)}`;
+    case "scroll": {
+      const target = statement.target ? `${quoteTape(statement.target)} ` : "";
+      return `Scroll ${target}${statement.direction} ${statement.amount}`;
+    }
+    case "wait": {
+      if (statement.text) {
+        const timeout = statement.timeoutMs !== undefined ? ` ${formatDuration(statement.timeoutMs)}` : "";
+        return `Wait text=${quoteTape(statement.text)}${timeout}`;
+      }
+      if (statement.target) {
+        const timeout = statement.timeoutMs !== undefined ? ` ${formatDuration(statement.timeoutMs)}` : "";
+        return `Wait ${quoteTape(statement.target)}${timeout}`;
+      }
+      return `Wait ${formatDuration(statement.timeoutMs ?? 0)}`;
+    }
+    case "sleep":
+      return `Sleep ${formatDuration(statement.ms)}`;
+    case "zoom":
+      return `Zoom ${quoteTape(statement.target)} ${statement.scale} ${formatDuration(statement.durationMs)}`;
+    case "caption":
+      return `Caption ${quoteTape(statement.text)} ${formatDuration(statement.durationMs)}`;
+    case "mask":
+      return `Mask ${quoteTape(statement.selector)}`;
+    case "screenshot":
+      return statement.path ? `Screenshot ${statement.path}` : "Screenshot";
+    case "variant":
+      return `Variant ${statement.dimensions.map((dim) => `${dim.name}=${dim.values.join(",")}`).join(" ")}`;
+    default:
+      return "";
+  }
+}
+
+export function printTape(doc: Pick<TapeDocument, "statements">): string {
+  return `${doc.statements.map((statement) => printStatement(statement)).join("\n")}\n`;
+}
+
+export function formatBytesLabel(bytes: number): string {
+  return formatBytes(bytes);
+}

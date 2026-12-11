@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Command, CommanderError } from "commander";
+import pc from "picocolors";
+import { expandVariants, formatTapeError, formatTapeIssues, parseTape, TapeError, TapeValidationError, validateTape } from "@rolltape/core";
+import { recordToTape } from "@rolltape/recorder";
+import { formatByteSize, renderTape } from "./render.js";
+import { STARTER_TAPE } from "./template.js";
+
+export async function runCli(argv: string[]): Promise<number> {
+  const program = buildProgram();
+  try {
+    await program.parseAsync(argv, { from: "user" });
+    return 0;
+  } catch (error) {
+    if (error instanceof CommanderError) return error.exitCode;
+    printError(error);
+    return 1;
+  }
+}
+
+export function buildProgram(): Command {
+  const program = new Command();
+  program
+    .name("rolltape")
+    .description("VHS for web apps. Write a short .tape, get a polished product demo.")
+    .version("0.1.0")
+    .showHelpAfterError()
+    .exitOverride();
+
+  program
+    .command("check")
+    .description("Validate .tape syntax and options")
+    .argument("<file>", "tape file")
+    .action(async (file: string) => {
+      const summary = await checkFile(file);
+      console.log(`${pc.green("ok")}  ${path.resolve(file)}`);
+      console.log(`    ${summary}`);
+    });
+
+  program
+    .command("init")
+    .description("Generate a starter demo.tape")
+    .option("-o, --out <file>", "where to write the tape", "demo.tape")
+    .option("-f, --force", "overwrite an existing file")
+    .action(async (opts: { out: string; force?: boolean }) => {
+      const destination = path.resolve(opts.out);
+      if (existsSync(destination) && !opts.force) {
+        throw new Error(`${destination} already exists. Pass --force to overwrite it.`);
+      }
+      await mkdir(path.dirname(destination), { recursive: true });
+      await writeFile(destination, STARTER_TAPE);
+      console.log(`${pc.green("wrote")}  ${path.relative(process.cwd(), destination)}`);
+      console.log(`    next: rolltape ${path.relative(process.cwd(), destination)} --serve "npm run dev"`);
+    });
+
+  program
+    .command("record")
+    .description("Launch a browser and write clicks and typing to a .tape file")
+    .argument("<url>", "page to record")
+    .requiredOption("-o, --out <file>", "tape file to write")
+    .option("--headless", "record without showing the browser")
+    .option("--width <px>", "viewport width", "1280")
+    .option("--height <px>", "viewport height", "800")
+    .action(async (url: string, opts: { out: string; headless?: boolean; width: string; height: string }) => {
+      if (!/^https?:/i.test(url) && !url.startsWith("file:")) {
+        throw new Error("record needs an http(s) or file URL.");
+      }
+      console.log(`${pc.cyan("record")}  ${url}`);
+      if (!opts.headless) console.log("    close the browser window when you are done.");
+      const tape = await recordToTape({
+        url,
+        output: path.resolve(opts.out),
+        headless: Boolean(opts.headless),
+        width: Number(opts.width),
+        height: Number(opts.height),
+      });
+      const lines = tape.split("\n").filter((line) => line.startsWith("Click") || line.startsWith("Type") || line.startsWith("Key")).length;
+      console.log(`${pc.green("wrote")}  ${path.resolve(opts.out)}  (${lines} actions)`);
+    });
+
+  program
+    .command("run", { isDefault: true })
+    .description("Render a .tape file to GIF, MP4, WebM, WebP, and PNG")
+    .argument("<file>", "tape file")
+    .option("--serve <cmd>", "start a local server, record, then stop it")
+    .option("--out <dir>", "directory for rendered files")
+    .option("--format <list>", "override outputs, for example gif,mp4,png")
+    .option("--no-cache", "re-record even when the raw capture is cached")
+    .option("--variant <pair...>", "render one matrix cell, for example theme=dark")
+    .option("--verbose", "print capture and composite progress")
+    .action(async (file: string, opts: {
+      serve?: string;
+      out?: string;
+      format?: string;
+      cache?: boolean;
+      variant?: string[];
+      verbose?: boolean;
+    }) => {
+      console.log(`${pc.cyan("rolltape")}  ${file}`);
+      const summary = await renderTape({
+        file,
+        serve: opts.serve,
+        outDir: opts.out,
+        format: opts.format,
+        noCache: opts.cache === false,
+        variant: opts.variant,
+        verbose: opts.verbose,
+        log: (message) => {
+          if (opts.verbose) console.log(`${pc.dim("·")} ${message}`);
+        },
+      });
+      for (const output of summary.outputs) {
+        const budget = output.withinBudget === false ? pc.yellow(" over MaxGifSize") : "";
+        console.log(`${pc.green("wrote")}  ${output.file}  ${pc.dim(formatByteSize(output.bytes))}${budget}`);
+      }
+      if (summary.fromCache.some(Boolean)) {
+        console.log(pc.dim("    raw capture reused from .rolltape/cache"));
+      }
+    });
+
+  return program;
+}
+
+export async function checkFile(file: string): Promise<string> {
+  const absolute = path.resolve(file);
+  const source = await readFile(absolute, "utf8");
+  const doc = parseTape(source, absolute);
+  const config = validateTape(doc);
+  const variants = expandVariants(config);
+  const outputs = config.outputs.map((output) => `${output.file} (${output.format})`).join(", ");
+  return `${doc.statements.length} statements · ${config.width}×${config.height} · ${config.fps} fps · ${variants.length} variant${variants.length === 1 ? "" : "s"} · ${outputs}`;
+}
+
+function printError(error: unknown): void {
+  if (error instanceof TapeValidationError) {
+    console.error(formatTapeIssues(error));
+    return;
+  }
+  if (error instanceof TapeError) {
+    console.error(formatTapeError(error));
+    return;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`${pc.red("error")}  ${message}`);
+}
+
+const invoked = process.argv[1] ? path.resolve(process.argv[1]) : "";
+const self = fileURLToPath(import.meta.url);
+if (invoked === self) {
+  runCli(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (error) => {
+      printError(error);
+      process.exit(1);
+    },
+  );
+}

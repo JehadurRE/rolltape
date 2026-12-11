@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Northstar</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f4f6fb;
+        --panel: rgba(255, 255, 255, 0.86);
+        --ink: #12141c;
+        --muted: #5c6478;
+        --line: rgba(18, 20, 28, 0.08);
+        --accent: #5b4dff;
+        --accent-2: #22c3a6;
+        --bar: #5b4dff;
+        --shadow: 0 20px 50px rgba(28, 34, 64, 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #090b12;
+          --panel: rgba(18, 20, 32, 0.9);
+          --ink: #f4f6fb;
+          --muted: #a1a8bd;
+          --line: rgba(255, 255, 255, 0.08);
+          --accent: #8b80ff;
+          --accent-2: #3ee0b6;
+          --bar: #9b8cff;
+          --shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        font-family: Inter, "Segoe UI", sans-serif;
+        background:
+          radial-gradient(900px 420px at 10% -10%, rgba(91, 77, 255, 0.18), transparent 55%),
+          radial-gradient(700px 380px at 100% 0%, rgba(62, 224, 182, 0.12), transparent 50%),
+          var(--bg);
+        color: var(--ink);
+      }
+      .app { display: grid; grid-template-columns: 228px 1fr; min-height: 100%; }
+      aside {
+        padding: 28px 20px;
+        border-right: 1px solid var(--line);
+        background: color-mix(in srgb, var(--panel) 70%, transparent);
+      }
+      .brand { font-weight: 700; letter-spacing: -0.04em; font-size: 22px; }
+      .brand span { color: var(--accent); }
+      nav { display: flex; flex-direction: column; gap: 6px; margin-top: 32px; }
+      nav a {
+        text-decoration: none;
+        color: var(--muted);
+        padding: 10px 12px;
+        border-radius: 10px;
+        font-size: 14px;
+      }
+      nav a.active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-weight: 600; }
+      main { padding: 32px 36px 40px; }
+      header { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+      .eyebrow { margin: 0 0 6px; color: var(--accent); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; }
+      h1 { margin: 0; font-size: 40px; letter-spacing: -0.045em; }
+      button {
+        border: 0;
+        background: linear-gradient(180deg, #7a70ff, #5446f5);
+        color: white;
+        font: 600 15px Inter, sans-serif;
+        padding: 12px 18px;
+        border-radius: 12px;
+        box-shadow: 0 10px 24px rgba(84, 70, 245, 0.35);
+        cursor: pointer;
+      }
+      #composer {
+        margin-top: 22px;
+        padding: 16px 18px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--panel);
+        box-shadow: var(--shadow);
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      #composer[hidden] { display: none; }
+      label { font-size: 13px; color: var(--muted); font-weight: 600; }
+      input {
+        flex: 1;
+        border: 1px solid var(--line);
+        background: transparent;
+        color: var(--ink);
+        border-radius: 12px;
+        padding: 12px 14px;
+        font: 500 16px Inter, sans-serif;
+        outline: none;
+      }
+      .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 22px; }
+      .metric {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 16px 18px;
+        box-shadow: var(--shadow);
+      }
+      .metric b { display: block; font-size: 26px; letter-spacing: -0.04em; margin-top: 6px; }
+      .metric span { color: var(--muted); font-size: 13px; }
+      #chart {
+        margin-top: 16px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 20px 22px 24px;
+        box-shadow: var(--shadow);
+      }
+      .chart-head { display: flex; justify-content: space-between; align-items: baseline; }
+      h2 { margin: 0; font-size: 22px; letter-spacing: -0.03em; }
+      #chart-meta { color: var(--muted); font-size: 13px; }
+      .bars { display: flex; align-items: flex-end; gap: 14px; height: 210px; margin-top: 22px; }
+      .bars i {
+        flex: 1;
+        display: block;
+        border-radius: 12px 12px 6px 6px;
+        background: linear-gradient(180deg, var(--accent-2), var(--bar));
+        min-height: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside>
+        <div class="brand">North<span>star</span></div>
+        <nav>
+          <a class="active" href="#overview">Overview</a>
+          <a href="#launches">Launches</a>
+          <a href="#audience">Audience</a>
+        </nav>
+      </aside>
+      <main>
+        <header>
+          <div>
+            <p class="eyebrow">Product demo</p>
+            <h1>Ship the launch</h1>
+          </div>
+          <button id="new-project" type="button">New project</button>
+        </header>
+        <section id="composer" hidden>
+          <label for="project-name">Project name</label>
+          <input id="project-name" placeholder="Name the launch" autocomplete="off" />
+        </section>
+        <section class="metrics">
+          <article class="metric"><span>Active trials</span><b id="metric-trials">128</b></article>
+          <article class="metric"><span>Activation</span><b>64%</b></article>
+          <article class="metric"><span>Week 4</span><b id="metric-week">41%</b></article>
+        </section>
+        <section id="chart">
+          <div class="chart-head">
+            <h2 id="chart-title">Untitled</h2>
+            <span id="chart-meta">Waiting for a name</span>
+          </div>
+          <div id="bars" class="bars"></div>
+        </section>
+      </main>
+    </div>
+    <script>
+      const bars = document.getElementById("bars");
+      const title = document.getElementById("chart-title");
+      const meta = document.getElementById("chart-meta");
+      const trials = document.getElementById("metric-trials");
+      const week = document.getElementById("metric-week");
+
+      function paint(name) {
+        const label = name.trim() || "Untitled";
+        title.textContent = label;
+        meta.textContent = name.trim() ? label.length + " characters · live" : "Waiting for a name";
+        let seed = 0;
+        for (let i = 0; i < label.length; i++) seed += label.charCodeAt(i);
+        trials.textContent = String(90 + (seed % 80));
+        week.textContent = 28 + (seed % 40) + "%";
+        bars.replaceChildren();
+        for (let i = 0; i < 7; i++) {
+          const code = label.charCodeAt(i % label.length) || 70;
+          const height = 36 + ((code * (i + 3) + seed) % 150);
+          const bar = document.createElement("i");
+          bar.style.height = height + "px";
+          bars.append(bar);
+        }
+      }
+
+      document.getElementById("new-project").addEventListener("click", () => {
+        const composer = document.getElementById("composer");
+        composer.hidden = false;
+        document.getElementById("project-name").focus();
+      });
+      document.getElementById("project-name").addEventListener("input", (event) => {
+        paint(event.target.value);
+      });
+      paint("");
+    </script>
+  </body>
+</html>
