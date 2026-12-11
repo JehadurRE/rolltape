@@ -1,0 +1,112 @@
+import { createHash } from "node:crypto";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { BBox, TapeConfig } from "@rolltape/core";
+import { effectiveColorScheme } from "@rolltape/core";
+
+export const CACHE_VERSION = 1;
+
+export interface CaptureManifest {
+  version: number;
+  hash: string;
+  width: number;
+  height: number;
+  title: string;
+  url: string;
+  boxes: Record<string, BBox>;
+  states: string[];
+}
+
+export function captureFingerprint(config: TapeConfig): unknown {
+  return {
+    v: CACHE_VERSION,
+    width: config.width,
+    height: config.height,
+    locale: config.locale,
+    colorScheme: config.colorScheme ?? effectiveColorScheme(config),
+    masks: config.masks,
+    actions: config.actions.flatMap((action): unknown[] => {
+      switch (action.kind) {
+        case "goto":
+          return [{ kind: "goto", url: action.url }];
+        case "click":
+          return [{ kind: "click", target: action.target }];
+        case "type":
+          return [{ kind: "type", target: action.target ?? null, text: action.text }];
+        case "key":
+          return [{ kind: "key", key: action.key }];
+        case "hover":
+          return [{ kind: "hover", target: action.target }];
+        case "scroll":
+          return [
+            {
+              kind: "scroll",
+              target: action.target ?? null,
+              direction: action.direction,
+              amount: action.amount,
+            },
+          ];
+        case "wait":
+          if (!action.target && !action.text) return [];
+          return [{ kind: "wait", target: action.target ?? null, text: action.text ?? null }];
+        case "zoom":
+          return [{ kind: "zoom", target: action.target }];
+        default:
+          return [];
+      }
+    }),
+  };
+}
+
+export function stableStringify(value: unknown): string {
+  return JSON.stringify(sortValue(value));
+}
+
+function sortValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => sortValue(item));
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) sorted[key] = sortValue(record[key]);
+    return sorted;
+  }
+  return value;
+}
+
+export function recordingCacheKey(config: TapeConfig): string {
+  return createHash("sha256").update(stableStringify(captureFingerprint(config))).digest("hex").slice(0, 24);
+}
+
+export async function readCapture(cacheDir: string, hash: string): Promise<CaptureManifest | null> {
+  const dir = path.join(cacheDir, hash);
+  const manifestPath = path.join(dir, "manifest.json");
+  try {
+    const raw = await readFile(manifestPath, "utf8");
+    const manifest = JSON.parse(raw) as CaptureManifest;
+    if (manifest.version !== CACHE_VERSION || manifest.hash !== hash) return null;
+    for (const state of manifest.states) {
+      await access(path.resolve(dir, state));
+    }
+    return {
+      ...manifest,
+      states: manifest.states.map((state) => path.resolve(dir, state)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function writeCapture(cacheDir: string, manifest: CaptureManifest): Promise<string> {
+  const dir = path.join(cacheDir, manifest.hash);
+  await mkdir(dir, { recursive: true });
+  const relative: CaptureManifest = {
+    ...manifest,
+    states: manifest.states.map((state) => path.relative(dir, state)),
+  };
+  await writeFile(path.join(dir, "manifest.json"), `${JSON.stringify(relative, null, 2)}\n`);
+  return dir;
+}
+
+export async function clearCapture(cacheDir: string, hash: string): Promise<void> {
+  await rm(path.join(cacheDir, hash), { recursive: true, force: true });
+}

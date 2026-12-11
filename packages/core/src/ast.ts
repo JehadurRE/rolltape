@@ -1,0 +1,317 @@
+import type { SourceSpan } from "./errors.js";
+
+export const COMMANDS = [
+  "Output",
+  "Set",
+  "Goto",
+  "Click",
+  "Type",
+  "Key",
+  "Press",
+  "Hover",
+  "Scroll",
+  "Wait",
+  "Sleep",
+  "Zoom",
+  "Caption",
+  "Mask",
+  "Screenshot",
+  "Variant",
+] as const;
+
+export type CommandName = (typeof COMMANDS)[number];
+
+export const SET_KEYS = [
+  "Width",
+  "Height",
+  "Fps",
+  "Theme",
+  "Background",
+  "Padding",
+  "WindowFrame",
+  "Cursor",
+  "AutoZoom",
+  "ZoomScale",
+  "Locale",
+  "ColorScheme",
+  "MaxGifSize",
+  "CaptionStyle",
+  "Viewport",
+  "Social",
+  "Watermark",
+] as const;
+
+export type SetKey = (typeof SET_KEYS)[number];
+
+export interface Located {
+  loc: SourceSpan;
+}
+
+export interface OutputStatement extends Located {
+  type: "output";
+  files: string[];
+}
+
+export interface SetStatement extends Located {
+  type: "set";
+  key: SetKey;
+  value: string;
+}
+
+export interface GotoStatement extends Located {
+  type: "goto";
+  url: string;
+}
+
+export interface ClickStatement extends Located {
+  type: "click";
+  target: string;
+}
+
+export interface TypeStatement extends Located {
+  type: "type";
+  target?: string;
+  text: string;
+  delayMs?: number;
+}
+
+export interface KeyStatement extends Located {
+  type: "key";
+  key: string;
+}
+
+export interface HoverStatement extends Located {
+  type: "hover";
+  target: string;
+}
+
+export interface ScrollStatement extends Located {
+  type: "scroll";
+  target?: string;
+  direction: "up" | "down" | "left" | "right";
+  amount: number;
+}
+
+export interface WaitStatement extends Located {
+  type: "wait";
+  target?: string;
+  text?: string;
+  timeoutMs?: number;
+}
+
+export interface SleepStatement extends Located {
+  type: "sleep";
+  ms: number;
+}
+
+export interface ZoomStatement extends Located {
+  type: "zoom";
+  target: string;
+  scale: number;
+  durationMs: number;
+}
+
+export interface CaptionStatement extends Located {
+  type: "caption";
+  text: string;
+  durationMs: number;
+}
+
+export interface MaskStatement extends Located {
+  type: "mask";
+  selector: string;
+}
+
+export interface ScreenshotStatement extends Located {
+  type: "screenshot";
+  path?: string;
+}
+
+export interface VariantDimension {
+  name: string;
+  values: string[];
+}
+
+export interface VariantStatement extends Located {
+  type: "variant";
+  dimensions: VariantDimension[];
+}
+
+export type Statement =
+  | OutputStatement
+  | SetStatement
+  | GotoStatement
+  | ClickStatement
+  | TypeStatement
+  | KeyStatement
+  | HoverStatement
+  | ScrollStatement
+  | WaitStatement
+  | SleepStatement
+  | ZoomStatement
+  | CaptionStatement
+  | MaskStatement
+  | ScreenshotStatement
+  | VariantStatement;
+
+export interface TapeDocument {
+  file: string;
+  source: string;
+  statements: Statement[];
+}
+
+export type ScrollDirection = "up" | "down" | "left" | "right";
+
+export type ThemeName = "light" | "dark" | "both";
+export type WindowFrameName = "macos" | "browser" | "none";
+export type CursorStyle = "smooth" | "none";
+export type CaptionStyleName = "lower-third" | "subtitle" | "minimal";
+export type ColorSchemeName = "light" | "dark" | "no-preference";
+export type OutputFormat = "mp4" | "webm" | "gif" | "webp" | "png";
+
+export interface OutputSpec {
+  file: string;
+  format: OutputFormat;
+}
+
+export type Action =
+  | { kind: "goto"; url: string; loc: SourceSpan }
+  | { kind: "click"; target: string; loc: SourceSpan }
+  | { kind: "type"; target?: string; text: string; delayMs: number; loc: SourceSpan }
+  | { kind: "key"; key: string; loc: SourceSpan }
+  | { kind: "hover"; target: string; loc: SourceSpan }
+  | {
+      kind: "scroll";
+      target?: string;
+      direction: ScrollDirection;
+      amount: number;
+      loc: SourceSpan;
+    }
+  | { kind: "wait"; target?: string; text?: string; timeoutMs: number; loc: SourceSpan }
+  | { kind: "sleep"; ms: number; loc: SourceSpan }
+  | { kind: "zoom"; target: string; scale: number; durationMs: number; loc: SourceSpan }
+  | { kind: "caption"; text: string; durationMs: number; loc: SourceSpan }
+  | { kind: "screenshot"; path?: string; loc: SourceSpan };
+
+export interface VariantAxis {
+  name: string;
+  values: string[];
+  loc: SourceSpan;
+}
+
+export interface TapeConfig {
+  file: string;
+  width: number;
+  height: number;
+  fps: number;
+  theme: ThemeName;
+  background?: string;
+  backgroundExplicit: boolean;
+  padding: number;
+  windowFrame: WindowFrameName;
+  cursor: CursorStyle;
+  autoZoom: boolean;
+  zoomScale: number;
+  locale: string;
+  colorScheme?: ColorSchemeName;
+  colorSchemeExplicit: boolean;
+  maxGifSize: number;
+  captionStyle: CaptionStyleName;
+  social: boolean;
+  watermark: boolean;
+  outputs: OutputSpec[];
+  actions: Action[];
+  masks: string[];
+  variants: VariantAxis[];
+}
+
+export interface ResolvedTape {
+  id: string;
+  label: string;
+  values: Record<string, string>;
+  config: TapeConfig;
+}
+
+export interface BBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface PointerKeyframe {
+  t: number;
+  x: number;
+  y: number;
+}
+
+export interface ClickMark {
+  t: number;
+  x: number;
+  y: number;
+}
+
+export interface CaptionMark {
+  t: number;
+  text: string;
+  durationMs: number;
+}
+
+export interface ZoomMark {
+  t: number;
+  durationMs: number;
+  scale: number;
+  x: number;
+  y: number;
+}
+
+export interface KeyMark {
+  t: number;
+  combo: string;
+}
+
+export interface FrameRef {
+  t: number;
+  file: string;
+}
+
+export interface RecordingTimeline {
+  version: 1;
+  url: string;
+  title: string;
+  width: number;
+  height: number;
+  durationMs: number;
+  frames: FrameRef[];
+  pointer: PointerKeyframe[];
+  clicks: ClickMark[];
+  captions: CaptionMark[];
+  zooms: ZoomMark[];
+  keys: KeyMark[];
+  posterTimes: number[];
+  locale: string;
+  colorScheme: ColorSchemeName;
+}
+
+export const DEFAULTS = {
+  width: 1280,
+  height: 800,
+  fps: 24,
+  theme: "dark" as ThemeName,
+  padding: 72,
+  windowFrame: "macos" as WindowFrameName,
+  cursor: "smooth" as CursorStyle,
+  autoZoom: true,
+  zoomScale: 1.5,
+  locale: "en-US",
+  maxGifSize: 4 * 1024 * 1024,
+  captionStyle: "lower-third" as CaptionStyleName,
+  social: false,
+  watermark: true,
+  typeDelayMs: 30,
+  captionDurationMs: 2000,
+  zoomDurationMs: 1000,
+};
+
+export const MAX_ACTION_MS = 30_000;
+export const MAX_TAPE_MS = 120_000;

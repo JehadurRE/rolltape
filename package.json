@@ -1,0 +1,33 @@
+{
+  "name": "rolltape-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "VHS for web apps. Write a short .tape, get a polished product demo.",
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter \"./packages/*\" run build",
+    "typecheck": "pnpm -r --filter \"./packages/*\" run typecheck",
+    "test": "vitest run",
+    "hero": "node packages/cli/dist/cli.js examples/hero.tape --serve \"node examples/showcase-app/server.mjs\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@napi-rs/canvas",
+      "esbuild",
+      "ffmpeg-static"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JehadurRE/rolltape"
+  },
+  "license": "MIT"
+}

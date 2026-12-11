@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@rolltape/core": ["../core/src/index.ts"],
+      "@rolltape/recorder": ["../recorder/src/index.ts"],
+      "@rolltape/compositor": ["../compositor/src/index.ts"],
+      "@rolltape/encoder": ["../encoder/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}
