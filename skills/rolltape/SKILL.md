@@ -1,0 +1,59 @@
+---
+name: rolltape
+description: Render polished web-app demo GIFs and videos from a .tape script. Use when the user wants a product demo, a README GIF, a pull-request before/after, or light/dark and localized variants of a web UI. Prefer the rolltape MCP tools when they are available.
+---
+
+# rolltape
+
+rolltape turns a short `.tape` file into a demo GIF, MP4, WebM, WebP, or PNG. The cursor, zoom, and window chrome are drawn after capture, so re-renders stay stable.
+
+## Tools
+
+When the `rolltape` MCP server is connected (`rolltape mcp`), use the tools in this order:
+
+1. `rolltape_list_directives` before writing a script. Commands and `Set` keys are case-sensitive (`Click`, `Set Theme`).
+2. `rolltape_init` with the page URL and a one-sentence goal. Quote labels: `click "New project" and type "Acme" into "#name"`. For light/dark and locales, pass `matrix: "theme=light,dark locale=en,bn"`.
+3. `rolltape_check` on the tape. If `ok` is false, fix every diagnostic (`line`, `column`, `formatted`) and check again.
+4. `rolltape_render` once the tape is valid. Report the returned paths, byte sizes, frame counts, and duration.
+
+An invalid tape is a normal `rolltape_check` result, not a failed tool call. Read `diagnostics`.
+
+Without MCP, run the same steps from the shell: `rolltape check demo.tape`, then `rolltape demo.tape --serve "npm run dev"`.
+
+## Writing a tape
+
+```tape
+Output demo.gif demo.mp4 demo.png
+
+Set Viewport 1280x800
+Set Fps 12
+Set Theme dark
+Set WindowFrame macos
+Set Cursor smooth
+
+Goto http://localhost:3000
+Wait "Welcome"
+Click "Get started"
+Type "#email" "ada@example.com" 40ms
+Caption "From a 10-line tape to a polished demo" 2s
+Sleep 800ms
+```
+
+- A tape needs one `Goto` with an `http`, `https`, or `file` URL.
+- Quote text that contains spaces. `#id`, `.class`, and `[attr]` selectors are CSS. `role=button[name="Save"]` and `testid=submit` also work.
+- `Variant theme=light,dark locale=en,bn` renders every combination. Each `Goto` receives `rt.theme` and `rt.locale`, and output names gain a suffix such as `demo-dark-bn.gif`.
+- `Mask "[data-private]"` redacts extra elements. Passwords, emails, and common API-key shapes are already masked.
+- Keep the tape under two minutes. Do not invent commands. If a line is rejected, the message names the legal value.
+
+## Variants
+
+Pages should branch on the query string rolltape appends:
+
+- `rt.theme` is `light` or `dark`
+- `rt.locale` is the BCP 47 tag, such as `en` or `bn`
+
+Use stable selectors (`#save`, `testid=submit`) when the visible label changes with the locale. `examples/variants/launch.tape` is the light/dark × English/Bangla sample.
+
+## After a render
+
+Tell the user the output paths and sizes from `rolltape_render`. Do not claim a file exists unless the tool returned it. For a pull request, the GitHub Action posts one comment marked `<!-- rolltape-pr-comment -->` and replaces that comment on the next run.

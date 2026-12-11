@@ -11,3 +11,7 @@ coverage/
 playwright-report/
 test-results/
 .vite/
+
+# npm prepack copies these next to the CLI package. The repo copies live at the root.
+packages/cli/README.md
+packages/cli/LICENSE

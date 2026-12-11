@@ -1,0 +1,231 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { formatTapeIssues, TapeError, TapeValidationError, formatTapeError } from "@rolltape/core";
+import { gitShow, readBaselineFile, repoRelative, type BaselineHit } from "./baseline.js";
+import { formatPullRequestComment, githubRawUrl, type DemoRow } from "./comment.js";
+import { compareBuffers, sha256 } from "./diff.js";
+import type { ActionConfig } from "./inputs.js";
+import { planTapeOutputs } from "./plan.js";
+
+export interface ActionOutput {
+  file: string;
+  format: string;
+  bytes: number;
+  withinBudget?: boolean;
+  variant?: string;
+  frames?: number;
+  fps?: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+}
+
+export interface ActionRunResult {
+  comment?: string;
+  manifestPath: string;
+  failures: string[];
+  rows: DemoRow[];
+}
+
+export interface RepoContext {
+  owner: string;
+  repo: string;
+  baseRef?: string;
+  sha?: string;
+  runUrl?: string;
+}
+
+export async function runAction(options: {
+  config: ActionConfig;
+  tapes: string[];
+  render: (request: { file: string; serve?: string; outDir: string }) => Promise<{ outputs: ActionOutput[] }>;
+  readBaseline?: (declared: string) => Promise<BaselineHit | undefined>;
+  upload?: (directory: string) => Promise<string | undefined>;
+  upsertComment?: (body: string) => Promise<"created" | "updated" | "skipped">;
+  repo?: RepoContext;
+  log?: (message: string) => void;
+}): Promise<ActionRunResult> {
+  const { config } = options;
+  const log = options.log ?? (() => undefined);
+  const failures: string[] = [];
+  const rows: DemoRow[] = [];
+  const manifestOutputs: ManifestOutput[] = [];
+  await mkdir(config.outDir, { recursive: true });
+
+  const readBaseline =
+    options.readBaseline ?? ((declared: string) => readBaselineFile(config.baselineDir, config.workspace, declared));
+
+  for (const tape of options.tapes) {
+    const tapeLabel = repoRelative(config.workspace, tape) ?? tape;
+    let source: string;
+    try {
+      source = await readFile(tape, "utf8");
+    } catch (error) {
+      failures.push(`${tapeLabel}: ${messageOf(error)}`);
+      continue;
+    }
+
+    let planned;
+    try {
+      planned = planTapeOutputs(source, tape, config.outDir, config.workspace);
+    } catch (error) {
+      failures.push(`${tapeLabel}: ${messageOf(error)}`);
+      continue;
+    }
+
+    const baselines = new Map<string, { hit: BaselineHit; relative?: string }>();
+    const labels = new Map<string, string>();
+    for (const item of planned) {
+      const rendered = path.resolve(item.rendered);
+      const relative = repoRelative(config.workspace, item.declared);
+      labels.set(rendered, relative ?? path.basename(item.declared));
+      const hit = await readBaseline(item.declared);
+      if (hit) baselines.set(rendered, { hit, relative });
+    }
+
+    let summary: { outputs: ActionOutput[] };
+    try {
+      const request: { file: string; serve?: string; outDir: string } = { file: tape, outDir: config.outDir };
+      if (config.serve) request.serve = config.serve;
+      summary = await options.render(request);
+    } catch (error) {
+      failures.push(`${tapeLabel}: ${messageOf(error)}`);
+      continue;
+    }
+
+    for (const output of summary.outputs) {
+      const rendered = path.resolve(output.file);
+      let after: Buffer;
+      try {
+        after = await readFile(rendered);
+      } catch (error) {
+        failures.push(`${tapeLabel}: could not read ${rendered}. ${messageOf(error)}`);
+        continue;
+      }
+      const baseline = baselines.get(rendered);
+      const diff = compareBuffers(baseline?.hit.bytes, after, config.threshold);
+      const label = labels.get(rendered) ?? repoRelative(config.workspace, rendered) ?? path.basename(rendered);
+      const relative = baseline?.relative ?? repoRelative(config.workspace, path.resolve(config.workspace, label));
+      let beforeUrl: string | undefined;
+      if (
+        baseline?.hit.source === "git" &&
+        options.repo?.owner &&
+        options.repo.repo &&
+        options.repo.baseRef &&
+        relative
+      ) {
+        beforeUrl = githubRawUrl(options.repo.owner, options.repo.repo, options.repo.baseRef, relative);
+      }
+      const row: DemoRow = {
+        label,
+        tape: tapeLabel,
+        status: diff.status,
+        ratio: diff.ratio,
+        method: diff.method,
+        bytes: after.length,
+      };
+      if (output.durationMs !== undefined) row.durationMs = output.durationMs;
+      if (beforeUrl) row.beforeUrl = beforeUrl;
+      rows.push(row);
+      const recorded: ManifestOutput = {
+        tape: tapeLabel,
+        file: label,
+        format: output.format,
+        bytes: after.length,
+        sha256: sha256(after),
+        diff: {
+          status: diff.status,
+          ratio: diff.ratio,
+          method: diff.method,
+        },
+      };
+      if (diff.diffPixels !== undefined) recorded.diff.diffPixels = diff.diffPixels;
+      if (diff.totalPixels !== undefined) recorded.diff.totalPixels = diff.totalPixels;
+      if (output.frames !== undefined) recorded.frames = output.frames;
+      if (output.fps !== undefined) recorded.fps = output.fps;
+      if (output.width !== undefined) recorded.width = output.width;
+      if (output.height !== undefined) recorded.height = output.height;
+      if (output.durationMs !== undefined) recorded.durationMs = output.durationMs;
+      if (output.variant !== undefined) recorded.variant = output.variant;
+      manifestOutputs.push(recorded);
+      log(`${label} ${diff.status} ${diff.method}`);
+    }
+  }
+
+  const manifest = {
+    version: 1 as const,
+    sha: options.repo?.sha,
+    threshold: config.threshold,
+    tapes: options.tapes.map((tape) => repoRelative(config.workspace, tape) ?? tape),
+    failures,
+    outputs: manifestOutputs,
+  };
+  const manifestPath = path.join(config.outDir, "rolltape-manifest.json");
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  let artifactUrl = options.repo?.runUrl;
+  if (options.upload) {
+    try {
+      const uploaded = await options.upload(config.outDir);
+      if (uploaded) artifactUrl = uploaded;
+    } catch (error) {
+      failures.push(`artifact upload: ${messageOf(error)}`);
+    }
+  }
+
+  const comment = formatPullRequestComment({
+    sha: options.repo?.sha,
+    threshold: config.threshold,
+    rows,
+    failures,
+    artifactUrl,
+    artifactName: config.artifactName,
+  });
+
+  if (options.upsertComment) {
+    try {
+      const mode = await options.upsertComment(comment);
+      log(`pull request comment ${mode}`);
+    } catch (error) {
+      failures.push(`pull request comment: ${messageOf(error)}`);
+    }
+  }
+
+  return { comment, manifestPath, failures, rows };
+}
+
+interface ManifestOutput {
+  tape: string;
+  file: string;
+  format: string;
+  bytes: number;
+  sha256: string;
+  frames?: number;
+  fps?: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  variant?: string;
+  diff: {
+    status: string;
+    ratio: number;
+    method: string;
+    diffPixels?: number;
+    totalPixels?: number;
+  };
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof TapeValidationError) return formatTapeIssues(error);
+  if (error instanceof TapeError) return formatTapeError(error);
+  return error instanceof Error ? error.message : String(error);
+}
+
+export async function baselineFromGit(workspace: string, baseRef: string | undefined, declared: string): Promise<BaselineHit | undefined> {
+  if (!baseRef) return undefined;
+  const relative = repoRelative(workspace, declared);
+  if (!relative) return undefined;
+  const bytes = await gitShow(workspace, `origin/${baseRef}`, relative);
+  if (!bytes) return undefined;
+  return { bytes, source: "git" };
+}
