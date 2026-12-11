@@ -29,7 +29,7 @@ export function buildProgram(): Command {
   program
     .name("rolltape")
     .description("VHS for web apps. Write a short .tape, get a polished product demo.")
-    .version("0.1.0")
+    .version("0.2.0")
     .showHelpAfterError()
     .exitOverride();
 

@@ -1,6 +1,6 @@
 {
   "name": "@rolltape/encoder",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "ffmpeg encoder for rolltape MP4, WebM, GIF, WebP, and poster frames",
   "type": "module",
   "main": "./dist/index.js",
