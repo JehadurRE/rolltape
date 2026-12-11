@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,8 @@ import { expandVariants, formatTapeError, formatTapeIssues, parseTape, TapeError
 import { recordToTape } from "@rolltape/recorder";
 import { formatByteSize, renderTape } from "./render.js";
 import { STARTER_TAPE } from "./template.js";
+
+let keepAlive = false;
 
 export async function runCli(argv: string[]): Promise<number> {
   const program = buildProgram();
@@ -83,6 +85,15 @@ export function buildProgram(): Command {
     });
 
   program
+    .command("mcp")
+    .description("Start the rolltape MCP server on stdio")
+    .action(async () => {
+      const { startStdioServer } = await import("@rolltape/mcp");
+      await startStdioServer({ render: renderTape });
+      keepAlive = true;
+    });
+
+  program
     .command("run", { isDefault: true })
     .description("Render a .tape file to GIF, MP4, WebM, WebP, and PNG")
     .argument("<file>", "tape file")
@@ -148,11 +159,25 @@ function printError(error: unknown): void {
   console.error(`${pc.red("error")}  ${message}`);
 }
 
-const invoked = process.argv[1] ? path.resolve(process.argv[1]) : "";
-const self = fileURLToPath(import.meta.url);
-if (invoked === self) {
+const realOrResolved = (file: string): string => {
+  try {
+    return realpathSync(file);
+  } catch {
+    return path.resolve(file);
+  }
+};
+
+// Resolve symlinks so the check also passes when launched through node_modules/.bin (npx).
+export function isCliEntrypoint(argv1: string | undefined, moduleUrl: string): boolean {
+  if (!argv1) return false;
+  return realOrResolved(argv1) === realOrResolved(fileURLToPath(moduleUrl));
+}
+
+if (isCliEntrypoint(process.argv[1], import.meta.url)) {
   runCli(process.argv.slice(2)).then(
-    (code) => process.exit(code),
+    (code) => {
+      if (!keepAlive) process.exit(code);
+    },
     (error) => {
       printError(error);
       process.exit(1);

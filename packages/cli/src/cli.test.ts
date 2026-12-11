@@ -1,8 +1,9 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkFile, runCli } from "./cli.js";
+import { checkFile, isCliEntrypoint, runCli } from "./cli.js";
 import { STARTER_TAPE } from "./template.js";
 
 describe("cli", () => {
@@ -31,5 +32,19 @@ describe("cli", () => {
   it("prints help without exiting the process", async () => {
     expect(await runCli(["--help"])).toBe(0);
     expect(await runCli(["record", "--help"])).toBe(0);
+    expect(await runCli(["mcp", "--help"])).toBe(0);
+  });
+
+  it("treats a symlinked argv path as this file", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "rolltape-entry-"));
+    const target = path.join(dir, "cli.js");
+    const link = path.join(dir, "rolltape");
+    await writeFile(target, "#!/usr/bin/env node\n");
+    await symlink(target, link);
+    const moduleUrl = pathToFileURL(target).href;
+    expect(isCliEntrypoint(link, moduleUrl)).toBe(true);
+    expect(isCliEntrypoint(target, moduleUrl)).toBe(true);
+    expect(isCliEntrypoint(path.join(dir, "other.js"), moduleUrl)).toBe(false);
+    expect(isCliEntrypoint(undefined, moduleUrl)).toBe(false);
   });
 });

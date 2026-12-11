@@ -1,0 +1,250 @@
+import { COMMANDS, DEFAULTS, SET_KEYS } from "@rolltape/core";
+
+export interface CommandDoc {
+  name: (typeof COMMANDS)[number];
+  syntax: string;
+  summary: string;
+  example: string;
+}
+
+export interface SettingDoc {
+  key: (typeof SET_KEYS)[number];
+  values: string;
+  default: string;
+  summary: string;
+  example: string;
+}
+
+export interface DirectiveCatalog {
+  caseSensitive: true;
+  commands: CommandDoc[];
+  settings: SettingDoc[];
+  notes: string[];
+  example: string;
+}
+
+const COMMAND_DOCS = {
+  Output: {
+    syntax: "Output <file> [file...]",
+    summary: "Files to write. Extensions choose the format: .gif .mp4 .webm .webp .png.",
+    example: "Output demo.gif demo.mp4 demo.png",
+  },
+  Set: {
+    syntax: "Set <Key> <value>",
+    summary: "Set one option. Keys are PascalCase, for example Set Theme dark.",
+    example: "Set Theme dark",
+  },
+  Goto: {
+    syntax: "Goto <url>",
+    summary: "Open an http(s) or file URL. A tape needs one Goto.",
+    example: "Goto http://localhost:3000",
+  },
+  Click: {
+    syntax: 'Click <target>',
+    summary: 'Click visible text, a CSS selector, role=button[name="Save"], or testid=submit.',
+    example: 'Click "New project"',
+  },
+  Type: {
+    syntax: 'Type [target] <text> [delay]',
+    summary: "Type into the focused element, or into a target. Delay defaults to 30ms.",
+    example: 'Type "#email" "ada@example.com" 40ms',
+  },
+  Key: {
+    syntax: "Key <key>",
+    summary: "Press a key or chord. Cmd and Meta become Meta. Example: Key Enter, Key Control+K.",
+    example: "Key Enter",
+  },
+  Press: {
+    syntax: "Press <key>",
+    summary: "Alias of Key.",
+    example: "Press Control+K",
+  },
+  Hover: {
+    syntax: "Hover <target>",
+    summary: "Move the pointer over a target.",
+    example: 'Hover "Save"',
+  },
+  Scroll: {
+    syntax: "Scroll [target] <up|down|left|right> <pixels>",
+    summary: "Scroll the page or a target by a pixel distance.",
+    example: "Scroll down 600",
+  },
+  Wait: {
+    syntax: 'Wait <target>|text="..."|<duration>',
+    summary: 'Wait until text or a selector is visible, or wait a duration such as Wait 1s.',
+    example: 'Wait "Dashboard"',
+  },
+  Sleep: {
+    syntax: "Sleep <duration>",
+    summary: "Hold the last frame. Durations look like 500ms or 1.5s.",
+    example: "Sleep 1.5s",
+  },
+  Zoom: {
+    syntax: "Zoom <target> <scale> [duration]",
+    summary: "Move the camera onto a target. Scale is between 1 and 4.",
+    example: 'Zoom "#chart" 1.6 1.2s',
+  },
+  Caption: {
+    syntax: 'Caption <text> [duration]',
+    summary: "Draw a lower-third caption. Default duration is 2s.",
+    example: 'Caption "Charts update live" 2s',
+  },
+  Mask: {
+    syntax: "Mask <selector>",
+    summary: "Redact a CSS selector. Emails, passwords, and common API-key shapes are masked automatically.",
+    example: 'Mask "[data-private]"',
+  },
+  Screenshot: {
+    syntax: "Screenshot [file]",
+    summary: "Write a PNG of the current composited frame.",
+    example: "Screenshot shot.png",
+  },
+  Variant: {
+    syntax: "Variant <name=a,b> [name=a,b...]",
+    summary: "Render every combination. theme accepts light and dark. locale is a BCP 47 tag. Each Goto receives rt.<name> query parameters.",
+    example: "Variant theme=light,dark locale=en,bn",
+  },
+} satisfies Record<(typeof COMMANDS)[number], Omit<CommandDoc, "name">>;
+
+const SETTING_DOCS = {
+  Width: {
+    values: "200–3840",
+    default: String(DEFAULTS.width),
+    summary: "Viewport width in pixels.",
+    example: "Set Width 1280",
+  },
+  Height: {
+    values: "200–2160",
+    default: String(DEFAULTS.height),
+    summary: "Viewport height in pixels.",
+    example: "Set Height 800",
+  },
+  Viewport: {
+    values: "<width>x<height>",
+    default: `${DEFAULTS.width}x${DEFAULTS.height}`,
+    summary: "Set width and height together.",
+    example: "Set Viewport 1280x800",
+  },
+  Fps: {
+    values: "1–60",
+    default: String(DEFAULTS.fps),
+    summary: "Frames per second of the composited output.",
+    example: "Set Fps 12",
+  },
+  Theme: {
+    values: "light | dark | both",
+    default: DEFAULTS.theme,
+    summary: "Page color scheme. both renders light and dark.",
+    example: "Set Theme dark",
+  },
+  Background: {
+    values: "color or linear-gradient()",
+    default: "from the theme",
+    summary: "Padding color behind the window.",
+    example: "Set Background #111827",
+  },
+  Padding: {
+    values: "0–400",
+    default: String(DEFAULTS.padding),
+    summary: "Pixels of background around the window.",
+    example: "Set Padding 72",
+  },
+  WindowFrame: {
+    values: "macos | browser | none",
+    default: DEFAULTS.windowFrame,
+    summary: "Chrome drawn around the page.",
+    example: "Set WindowFrame macos",
+  },
+  Cursor: {
+    values: "smooth | none",
+    default: DEFAULTS.cursor,
+    summary: "Synthetic cursor. The real cursor is never captured.",
+    example: "Set Cursor smooth",
+  },
+  AutoZoom: {
+    values: "true | false",
+    default: String(DEFAULTS.autoZoom),
+    summary: "Zoom toward clicks and typing.",
+    example: "Set AutoZoom true",
+  },
+  ZoomScale: {
+    values: "1–4",
+    default: String(DEFAULTS.zoomScale),
+    summary: "How far auto-zoom pushes in.",
+    example: "Set ZoomScale 1.5",
+  },
+  Locale: {
+    values: "BCP 47 tag",
+    default: DEFAULTS.locale,
+    summary: "Browser locale, for example en, bn, or ja.",
+    example: "Set Locale bn",
+  },
+  ColorScheme: {
+    values: "light | dark | no-preference",
+    default: "from Theme",
+    summary: "prefers-color-scheme. Prefer Set Theme unless you need to override it.",
+    example: "Set ColorScheme dark",
+  },
+  MaxGifSize: {
+    values: "50KB–50MB",
+    default: "4MB",
+    summary: "GIF encoder shrinks fps and scale until the file fits.",
+    example: "Set MaxGifSize 4MB",
+  },
+  CaptionStyle: {
+    values: "lower-third | subtitle | minimal",
+    default: DEFAULTS.captionStyle,
+    summary: "Caption treatment.",
+    example: "Set CaptionStyle lower-third",
+  },
+  Social: {
+    values: "true | false",
+    default: String(DEFAULTS.social),
+    summary: "Also write a 9:16 MP4 reframed along the camera path.",
+    example: "Set Social false",
+  },
+  Watermark: {
+    values: "true | false",
+    default: String(DEFAULTS.watermark),
+    summary: "Draw the small rolltape mark.",
+    example: "Set Watermark true",
+  },
+} satisfies Record<(typeof SET_KEYS)[number], Omit<SettingDoc, "key">>;
+
+const EXAMPLE = `Output demo.gif demo.mp4 demo.png
+
+Set Viewport 1280x800
+Set Fps 12
+Set Theme dark
+Set Padding 64
+Set WindowFrame macos
+Set Cursor smooth
+Set AutoZoom true
+Set CaptionStyle lower-third
+Set MaxGifSize 4MB
+
+Goto http://localhost:3000
+Wait "Welcome"
+Click "Get started"
+Type "#email" "ada@example.com" 40ms
+Caption "From a 10-line tape to a polished demo" 2s
+Sleep 800ms
+`;
+
+export function listDirectives(): DirectiveCatalog {
+  return {
+    caseSensitive: true,
+    commands: COMMANDS.map((name) => ({ name, ...COMMAND_DOCS[name] })),
+    settings: SET_KEYS.map((key) => ({ key, ...SETTING_DOCS[key] })),
+    notes: [
+      "Commands and Set keys are case-sensitive. Write Click, not click, and Set Theme, not Set theme.",
+      "Quote targets and text that contain spaces. Selectors that start with # . or [ are CSS.",
+      "Lines starting with # are comments. A # inside a token, such as #submit or #0b0b0f, is not a comment.",
+      "Variant theme=light,dark locale=en,bn renders four tapes. Each Goto URL gains rt.theme and rt.locale.",
+      "Set Theme both is the same theme axis. Output names gain a suffix such as demo-light-en.gif.",
+      "Sleep, Caption, Zoom, Background, Padding, WindowFrame, and Cursor are applied in the composite. Changing them does not require a new browser recording when the capture cache is warm.",
+      "A tape must contain a Goto and should stay under 120 seconds.",
+    ],
+    example: EXAMPLE,
+  };
+}

@@ -3,12 +3,14 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
-    alias: {
-      "@rolltape/core": path.resolve("packages/core/src/index.ts"),
-      "@rolltape/recorder": path.resolve("packages/recorder/src/index.ts"),
-      "@rolltape/compositor": path.resolve("packages/compositor/src/index.ts"),
-      "@rolltape/encoder": path.resolve("packages/encoder/src/index.ts"),
-    },
+    alias: [
+      { find: "@rolltape/core", replacement: path.resolve("packages/core/src/index.ts") },
+      { find: "@rolltape/recorder", replacement: path.resolve("packages/recorder/src/index.ts") },
+      { find: "@rolltape/compositor", replacement: path.resolve("packages/compositor/src/index.ts") },
+      { find: "@rolltape/encoder", replacement: path.resolve("packages/encoder/src/index.ts") },
+      { find: "@rolltape/mcp", replacement: path.resolve("packages/mcp/src/index.ts") },
+      { find: /^rolltape$/, replacement: path.resolve("packages/cli/src/index.ts") },
+    ],
   },
   test: {
     include: ["packages/**/*.test.ts", "tests/**/*.test.ts"],

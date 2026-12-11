@@ -28,10 +28,48 @@ export interface RenderOptions {
   log?: (message: string) => void;
 }
 
+export interface RenderedFile {
+  file: string;
+  format: OutputFormat;
+  bytes: number;
+  withinBudget?: boolean;
+  variant: string;
+  frames: number;
+  fps: number;
+  width: number;
+  height: number;
+  durationMs: number;
+}
+
 export interface RenderSummary {
-  outputs: EncodedFile[];
+  outputs: RenderedFile[];
   fromCache: boolean[];
   variants: string[];
+}
+
+interface FrameMeta {
+  variant: string;
+  frames: number;
+  fps: number;
+  width: number;
+  height: number;
+  durationMs: number;
+}
+
+function decorate(file: EncodedFile, meta: FrameMeta): RenderedFile {
+  const rendered: RenderedFile = {
+    file: file.file,
+    format: file.format,
+    bytes: file.bytes,
+    variant: meta.variant,
+    frames: meta.frames,
+    fps: meta.fps,
+    width: meta.width,
+    height: meta.height,
+    durationMs: meta.durationMs,
+  };
+  if (file.withinBudget !== undefined) rendered.withinBudget = file.withinBudget;
+  return rendered;
 }
 
 export async function renderTape(options: RenderOptions): Promise<RenderSummary> {
@@ -79,7 +117,7 @@ async function renderResolved(
   resolved: ReturnType<typeof expandVariants>,
   options: RenderOptions & { cacheDir: string },
 ): Promise<RenderSummary> {
-  const outputs: EncodedFile[] = [];
+  const outputs: RenderedFile[] = [];
   const fromCache: boolean[] = [];
   const variants: string[] = [];
   for (const item of resolved) {
@@ -113,21 +151,41 @@ async function renderResolved(
         maxGifSize: item.config.maxGifSize,
         posterIndex: composite.posterIndex,
       });
-      outputs.push(...encoded);
+      const meta: FrameMeta = {
+        variant: item.label,
+        frames: composite.frameCount,
+        fps: composite.fps,
+        width: composite.width,
+        height: composite.height,
+        durationMs: recorded.timeline.durationMs,
+      };
+      outputs.push(...encoded.map((file) => decorate(file, meta)));
 
-      if (item.config.social && composite.social) {
+      const social = composite.social;
+      if (item.config.social && social) {
         const socialFile = socialMp4(item.config.outputs[0]?.file ?? "rolltape.mp4");
         const socialEncoded = await encodeOutputs({
-          framesDir: composite.social.framesDir,
-          frameCount: composite.social.frameCount,
-          fps: composite.social.fps,
-          width: composite.social.width,
-          height: composite.social.height,
+          framesDir: social.framesDir,
+          frameCount: social.frameCount,
+          fps: social.fps,
+          width: social.width,
+          height: social.height,
           outputs: [{ file: socialFile, format: "mp4" }],
           maxGifSize: item.config.maxGifSize,
-          posterIndex: composite.social.posterIndex,
+          posterIndex: social.posterIndex,
         });
-        outputs.push(...socialEncoded);
+        outputs.push(
+          ...socialEncoded.map((file) =>
+            decorate(file, {
+              variant: item.label,
+              frames: social.frameCount,
+              fps: social.fps,
+              width: social.width,
+              height: social.height,
+              durationMs: recorded.timeline.durationMs,
+            }),
+          ),
+        );
       }
 
       let posterCursor = 0;
@@ -143,7 +201,7 @@ async function renderResolved(
         await mkdir(path.dirname(destination), { recursive: true });
         await copyFile(frame, destination);
         const info = await stat(destination);
-        outputs.push({ file: destination, format: "png" satisfies OutputFormat, bytes: info.size });
+        outputs.push(decorate({ file: destination, format: "png", bytes: info.size }, meta));
       }
     } finally {
       await rm(work, { recursive: true, force: true });

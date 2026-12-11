@@ -29,6 +29,8 @@ That runs `examples/hero.tape` against `examples/showcase-app/` and writes `docs
 | `@rolltape/recorder` | Playwright capture, masking, cache, `record` codegen, `--serve` |
 | `@rolltape/compositor` | Cursor, zoom, window chrome, captions, 9:16 cut |
 | `@rolltape/encoder` | MP4, WebM, GIF, animated WebP, PNG poster |
-| `rolltape` | The `rolltape` command |
+| `@rolltape/mcp` | Stdio MCP server used by `rolltape mcp` |
+| `@rolltape/action` | GitHub Action that renders tapes and updates the pull request comment |
+| `rolltape` | The `rolltape` command. Its build bundles the other `@rolltape/*` packages. |
 
 Open a pull request against `main` on [github.com/JehadurRE/rolltape](https://github.com/JehadurRE/rolltape). Keep changes focused, and add or update a test when you change parsing, timing, masking, or encoding.

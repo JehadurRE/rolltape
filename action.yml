@@ -1,0 +1,87 @@
+name: Rolltape
+description: Render .tape demos, upload the outputs, and post one pull request comment with before/after GIFs.
+branding:
+  icon: film
+  color: purple
+
+inputs:
+  tapes:
+    description: Tape paths or globs, one pattern per line. Defaults to every .tape file outside dependency folders.
+    required: false
+    default: "**/*.tape"
+  serve:
+    description: Command that starts the app under test, for example npm run dev.
+    required: false
+    default: ""
+  out-dir:
+    description: Directory for rendered files, relative to the workspace.
+    required: false
+    default: rolltape-out
+  token:
+    description: Token used to read the pull request and post the comment. Needs pull-requests:write.
+    required: false
+    default: ${{ github.token }}
+  comment:
+    description: Post or update the pull request comment marked with rolltape-pr-comment.
+    required: false
+    default: "true"
+  upload:
+    description: Upload rendered files, including rolltape-manifest.json, as a workflow artifact.
+    required: false
+    default: "true"
+  artifact-name:
+    description: Name of the uploaded artifact.
+    required: false
+    default: rolltape
+  threshold:
+    description: Changed-pixel ratio that counts as a visual change, from 0 to 1. The default is 0.1%.
+    required: false
+    default: "0.001"
+  baseline:
+    description: Directory of previous renders to diff against. Empty compares each output with the same path on the pull request base branch.
+    required: false
+    default: ""
+  install:
+    description: Install and build rolltape from this action before rendering. Set false when the job already did that.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up pnpm
+      if: inputs.install == 'true'
+      uses: pnpm/action-setup@v4
+      with:
+        version: 10.33.4
+        package_json_file: ${{ github.action_path }}/package.json
+
+    - name: Set up Node
+      if: inputs.install == 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Install and build rolltape
+      if: inputs.install == 'true'
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        pnpm install --frozen-lockfile
+        pnpm --filter @rolltape/recorder exec playwright install --with-deps chromium
+        pnpm build
+
+    - name: Render tapes
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        INPUT_TAPES: ${{ inputs.tapes }}
+        INPUT_SERVE: ${{ inputs.serve }}
+        INPUT_OUT-DIR: ${{ inputs.out-dir }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_UPLOAD: ${{ inputs.upload }}
+        INPUT_ARTIFACT-NAME: ${{ inputs.artifact-name }}
+        INPUT_THRESHOLD: ${{ inputs.threshold }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+      run: node "${{ github.action_path }}/packages/action/dist/index.js"
