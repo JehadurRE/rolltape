@@ -11,7 +11,7 @@
     "build": "pnpm -r --filter \"./packages/*\" run build",
     "typecheck": "pnpm -r --filter \"./packages/*\" run typecheck",
     "test": "vitest run",
-    "hero": "node packages/cli/dist/cli.js examples/hero.tape --serve \"node examples/showcase-app/server.mjs\""
+    "hero": "node packages/cli/dist/cli.js examples/showcase/hero.tape --serve \"node examples/showcase/server.mjs\""
   },
   "devDependencies": {
     "@types/node": "^22.10.5",

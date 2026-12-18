@@ -14,8 +14,8 @@ describe("npm package layout", () => {
     await rm(license, { force: true });
     await exec("node", ["packages/cli/scripts/prepack.mjs"]);
     const copied = await readFile(readme, "utf8");
-    expect(copied).toContain("https://raw.githubusercontent.com/JehadurRE/rolltape/main/docs/assets/hero.gif");
-    expect(copied).toContain("https://github.com/JehadurRE/rolltape/blob/main/docs/assets/hero.png");
+    expect(copied).toContain("https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/hero-demo.gif");
+    expect(copied).toContain("https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/hero-demo.png");
     expect(await readFile(license, "utf8")).toContain("MIT License");
     await rm(readme);
     await rm(license);

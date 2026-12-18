@@ -1,27 +1,47 @@
 # rolltape
 
-**VHS for web apps.** Write a 10-line `.tape`, get a Screen Studio-style product demo, and re-render it whenever the UI changes.
-
 <p align="center">
-  <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/docs/assets/hero.gif" alt="rolltape hero: a polished demo of a dashboard, with a smooth cursor, click zoom, and a caption" width="820" />
+  <a href="https://www.npmjs.com/package/rolltape"><img src="https://img.shields.io/npm/v/rolltape" alt="npm version" /></a>
+  <a href="https://github.com/JehadurRE/rolltape/actions/workflows/ci.yml"><img src="https://github.com/JehadurRE/rolltape/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D20-339933" alt="Node 20 or newer" />
 </p>
 
-The GIF above is not a screen recording. It is the output of this file, [`examples/hero.tape`](examples/hero.tape):
+<p align="center">
+  <strong>VHS for web apps.</strong><br />
+  Write a short <code>.tape</code>, get a product demo, and re-render it when the UI changes.
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/hero-demo.gif" alt="rolltape hero: cursor glides to New release, a click ripple, the name Solstice is typed, then a modest zoom and the caption The chart follows the name" width="820" />
+</p>
+
+<p align="center">
+  The GIF is the output of <a href="examples/showcase/hero.tape"><code>examples/showcase/hero.tape</code></a>.
+  Poster frame: <a href="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/hero-demo.png"><code>assets/hero-demo.png</code></a>.
+</p>
 
 ```tape
-Output docs/assets/hero.gif docs/assets/hero.png
-Set Width 1040
-Set Height 640
-Set Fps 12
+Output assets/hero-demo.gif assets/hero-demo.png
+
+Set Viewport 1104x680
+Set Fps 15
+Set Theme dark
+Set Padding 48
 Set WindowFrame macos
+Set Cursor smooth
+Set AutoZoom false
+Set Background linear-gradient(145deg, #070b16 0%, #16132b 46%, #2a1030 100%)
+
 Goto http://127.0.0.1:4173
-Click "New project"
-Type "#project-name" "Acme launch" 30ms
-Zoom "#chart" 1.5 1s
-Caption "Charts update live" 2s
+Hover "#new-project"
+Click "#new-project"
+Type "#project-name" "Solstice" 46ms
+Zoom "#stage" 1.16 1s
+Caption "The chart follows the name" 2.15s
 ```
 
-Poster frame: [`docs/assets/hero.png`](https://github.com/JehadurRE/rolltape/blob/main/docs/assets/hero.png).
+The real cursor is never recorded. Timing lives on a virtual clock, so a new background, caption, or zoom re-composites from cached frames.
 
 ## Quick start
 
@@ -31,77 +51,45 @@ npx rolltape init
 npx rolltape demo.tape --serve "npm run dev"
 ```
 
-`init` writes a starter `demo.tape`. `--serve` starts your dev server, waits until the tape's `Goto` URL answers, records, then tears the server down.
+`init` writes `demo.tape`. `--serve` starts your dev server, waits until the tape's `Goto` URL answers, records, then stops the server.
 
-You need Node 20+, a Chrome/Chromium binary (Playwright's Chromium or a system Chrome), and `ffmpeg` (`ffmpeg-static` is bundled).
+You need Node 20 or newer and a Chrome or Chromium binary. Playwright's Chromium works (`pnpm exec playwright install chromium`). `ffmpeg` is bundled through `ffmpeg-static`.
 
-`npx rolltape` installs this package on its own. The published build inlines the tape parser, recorder, compositor, and encoder. `playwright`, `@napi-rs/canvas`, and `ffmpeg-static` stay external dependencies, so there is no `@rolltape` npm scope to install.
+`npx rolltape` installs this package on its own. The published build inlines the tape parser, recorder, compositor, and encoder. `playwright`, `@napi-rs/canvas`, and `ffmpeg-static` stay external dependencies.
 
-## What you get
+## Before and after
 
-- A readable, diff-friendly `.tape` DSL: `Output`, `Set`, `Goto`, `Click`, `Type`, `Key`, `Hover`, `Scroll`, `Wait`, `Sleep`, `Zoom`, `Caption`, `Mask`, `Screenshot`, and `Variant`.
-- A deterministic Playwright capture. The real cursor is never recorded. Timing lives on a virtual clock, so styling changes do not require another browser run.
-- Post-production: a cubic-bezier cursor, click ripples, click-following auto-zoom, macOS or browser window chrome, gradient or solid backgrounds, lower-third captions, and an optional 9:16 cut (`Set Social true`).
-- MP4 (H.264, `yuv420p`), WebM, a two-pass palette GIF that shrinks itself to `MaxGifSize`, animated WebP, and a PNG poster.
-- Privacy masking. Password fields, email addresses, and common API-key shapes (`sk-…`, `ghp_…`, `AIza…`, and others) are redacted before a frame is written. `Mask "[data-private]"` adds your own selectors.
-- A variant matrix. `Variant theme=light,dark locale=en,bn` renders every combination from one tape. See [Light, dark, and locales](#light-dark-and-locales).
-- A GitHub Action that re-renders tapes on a pull request and updates one comment when the pixels change.
-- `rolltape mcp`, plus [`skills/rolltape/SKILL.md`](skills/rolltape/SKILL.md) for Cursor, Claude Code, and Codex.
-- `rolltape record <url> -o demo.tape` turns a browsing session into a tape. Selectors prefer visible text, then role, then `data-testid`, then CSS.
-- A content-hash cache (`.rolltape/cache`). Changing the background, frame, cursor, zoom, or captions re-composites from the cached frames.
+The same Vellum screen, after the name is typed. The left image is the raw Playwright viewport. The right image is the rolltape frame: gradient backdrop, macOS window chrome, cursor, zoom, and caption.
 
-## Commands
-
-```bash
-rolltape demo.tape --serve "npm run dev" --out dist/media --format gif,mp4,png
-rolltape check demo.tape
-rolltape init
-rolltape record http://localhost:3000 -o demo.tape
-rolltape mcp
-```
-
-| Flag | Meaning |
+| Raw viewport | rolltape frame |
 | --- | --- |
-| `--serve "<cmd>"` | Start a command, wait for the tape URL, record, then stop it |
-| `--out <dir>` | Write outputs into this directory |
-| `--format <list>` | Replace outputs, for example `gif,mp4,png` |
-| `--no-cache` | Record again even if the raw capture is cached |
-| `--variant theme=dark` | Render one cell of a matrix |
-| `--verbose` | Print each action |
+| <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/before-raw.png" alt="Raw Playwright viewport of the Vellum release ledger after typing Solstice" width="420" /> | <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/after-rolltape.png" alt="The same Vellum state composited by rolltape, with macOS chrome, cursor, zoom, and caption" width="420" /> |
 
-`rolltape check` validates syntax and option values and prints errors with a line, a column, and a caret.
+## Light, dark, and locales
 
-## A slightly longer tape
+[`examples/variants/launch.tape`](examples/variants/launch.tape) renders four posters from one tape: light/dark × English/Bangla. The page reads `rt.theme` and `rt.locale` from the `Goto` URL. Selectors stay on ids, so the Bangla labels do not change the tape. Bengali text uses Noto Serif Bengali and Noto Sans Bengali, shipped with the example.
+
+| Light · English | Dark · English |
+| --- | --- |
+| <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/variants/light-en.png" alt="Light English variant: Ship the launch, with the caption clear of the metrics" width="400" /> | <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/variants/dark-en.png" alt="Dark English variant of the same tape" width="400" /> |
+| Light · বাংলা | Dark · বাংলা |
+| <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/variants/light-bn.png" alt="Light Bengali variant with Noto Bengali text and digits" width="400" /> | <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/variants/dark-bn.png" alt="Dark Bengali variant with Noto Bengali text and digits" width="400" /> |
 
 ```tape
-Output launch.gif launch.mp4 launch.png
-
-Set Viewport 1280x800
-Set Theme both
-Set Background linear-gradient(145deg, #070b16, #2a1030)
-Set Padding 72
-Set WindowFrame macos
-Set Cursor smooth
-Set AutoZoom true
-Set ZoomScale 1.5
-Set MaxGifSize 4MB
-Set CaptionStyle lower-third
-
-Goto http://localhost:3000
-Wait "Dashboard"
-Click "New project"
-Type "#name" "Acme launch" 40ms
-Zoom "#chart" 1.6 1.2s
-Caption "Charts update live" 2s
-Mask "[data-private]"
-Sleep 500ms
+Variant theme=light,dark locale=en,bn
+Goto http://127.0.0.1:4174
 ```
 
-`Set Theme both` is a matrix of light and dark. Outputs become `launch-light.gif` and `launch-dark.gif`. `Variant locale=en,bn` multiplies that again, and each `Goto` receives the active values as `rt.theme` and `rt.locale` query parameters so the page can localize itself.
+rolltape suffixes each output, so this tape writes `launch-light-en.png`, `launch-dark-en.png`, `launch-light-bn.png`, and `launch-dark-bn.png`. The gallery above is those four posters.
+
+```bash
+node examples/variants/server.mjs
+rolltape examples/variants/launch.tape
+```
 
 ## GitHub Action
 
-`uses: JehadurRE/rolltape@v0` renders tapes in CI, uploads them as the `rolltape` artifact, and writes `rolltape-manifest.json` with each file's size, sha256, frame count, and diff. On a pull request it posts one comment, then edits that same comment on later runs. The comment starts with `<!-- rolltape-pr-comment -->`. When a demo changes past `threshold` (default `0.001`, 0.1% of pixels), the comment includes a before/after table. PNG baselines are compared with pixelmatch. GIF and video baselines are compared by hash.
+`uses: JehadurRE/rolltape@v0` renders tapes in CI, uploads them, and writes `rolltape-manifest.json`. On a pull request it posts one comment, then edits that same comment on later runs. The comment starts with `<!-- rolltape-pr-comment -->`.
 
 ```yaml
 name: Demos
@@ -118,80 +106,226 @@ jobs:
       - uses: JehadurRE/rolltape@v0
         with:
           tapes: |
-            examples/hero.tape
-          serve: node examples/showcase-app/server.mjs
+            examples/showcase/hero.tape
+          serve: node examples/showcase/server.mjs
 ```
 
-`baseline` can point at a directory of previous renders. When it is empty, the action diffs against the same path on the pull request's base branch.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/pr-comment-preview.png" alt="Pull request comment preview: a rolltape comment with a changed GIF, an added PNG, and a before column" width="720" />
+</p>
 
-## MCP server
+The picture is a rolltape render of [`examples/showcase/comment.html`](examples/showcase/comment.html). The sizes and the 5.9s duration are the hero file. GIF rows report `bytes changed` because only PNG baselines are compared pixel by pixel. PNG baselines use pixelmatch. A ratio above `threshold` (default `0.001`, 0.1% of pixels) counts as a visual change. GIF, WebM, WebP, and MP4 baselines are compared by hash.
 
-`rolltape mcp` starts a stdio MCP server for Cursor, Claude Code, and Codex. The same server is `@rolltape/mcp`.
+The before column embeds the baseline when that file is a GIF, PNG, WebP, or JPEG. The after column is the diff, the size, and the duration. New files are in the artifact.
+
+### Inputs
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `tapes` | `**/*.tape` | Tape paths or globs, one pattern per line. Lines starting with `#` are skipped. |
+| `serve` | empty | Command that starts the app, for example `npm run dev`. |
+| `out-dir` | `rolltape-out` | Directory for rendered files, relative to the workspace. |
+| `token` | `${{ github.token }}` | Token used to read the pull request and post the comment. Needs `pull-requests: write`. |
+| `comment` | `true` | Post or update the comment marked `<!-- rolltape-pr-comment -->`. |
+| `upload` | `true` | Upload rendered files, including `rolltape-manifest.json`, as a workflow artifact. |
+| `artifact-name` | `rolltape` | Name of the uploaded artifact. |
+| `threshold` | `0.001` | Changed-pixel ratio, from 0 to 1, that counts as a visual change. |
+| `baseline` | empty | Directory of previous renders to diff against. Empty compares each output with the same path on the pull request's base branch. |
+| `install` | `true` | Install and build rolltape from this action before rendering. Set `false` when the job already did that. |
+
+### Results
+
+The action does not declare step outputs. A run leaves three things:
+
+- Rendered files in `out-dir`, plus `rolltape-manifest.json` in that directory.
+- The `rolltape` artifact, kept for 14 days, when `upload` is true.
+- One pull request comment when `comment` is true and the event is a pull request. Later runs edit that comment.
+
+`rolltape-manifest.json` has `version`, `sha`, `threshold`, `tapes`, `failures`, and `outputs`. Each output records `tape`, `file`, `format`, `bytes`, `sha256`, and `diff` (`status`, `ratio`, `method`, and pixel counts when the comparison was pixel-based). When the render reports them, it also records `frames`, `fps`, `width`, `height`, `durationMs`, and `variant`.
+
+## MCP and the agent skill
+
+`rolltape mcp` starts a stdio MCP server for Cursor, Claude Code, and Codex. The same server is the private package `@rolltape/mcp`. An invalid tape comes back as diagnostics with a line, a column, and a caret. It is not a transport failure.
 
 | Tool | What it does |
 | --- | --- |
-| `rolltape_check` | Validate inline tape text or a file. Diagnostics include the line, column, and caret. |
-| `rolltape_init` | Write a tape for a URL and a goal. Quote labels in the goal: `click "New project"`. |
-| `rolltape_render` | Render a tape and return paths, byte sizes, frames, fps, and duration. |
-| `rolltape_list_directives` | Return the `.tape` DSL so the first script parses. |
+| `rolltape_list_directives` | Return the `.tape` DSL: commands, `Set` keys, defaults, and an example. |
+| `rolltape_init` | Write a tape for a URL and a goal. Quote labels: `click "New release"`. `matrix` accepts `theme=light,dark locale=en,bn`. |
+| `rolltape_check` | Validate inline tape text or a file. |
+| `rolltape_render` | Render a tape and return paths, byte sizes, frames, fps, dimensions, and duration. |
 
-```bash
-rolltape mcp
+Check a tape before rendering it. `rolltape_render` launches a browser and ffmpeg.
+
+**Cursor.** `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "rolltape": {
+      "command": "npx",
+      "args": ["-y", "rolltape", "mcp"]
+    }
+  }
+}
 ```
 
-Point the MCP client at that command. Check a tape before rendering it. An invalid script comes back as diagnostics, not a transport failure.
+**Claude Code.** The same JSON in `.mcp.json`, or `claude mcp add rolltape -- npx -y rolltape mcp`.
 
-## Agent skill
+**Codex.** `~/.codex/config.toml`, or `codex mcp add rolltape -- npx -y rolltape mcp`:
 
-[`skills/rolltape/SKILL.md`](skills/rolltape/SKILL.md) is the drop-in skill for Cursor, Claude Code, and Codex. Copy `skills/rolltape` into the tool's skills directory. It tells the agent to read the directive list, init a tape, check it, then render.
-
-## Light, dark, and locales
-
-[`examples/variants/launch.tape`](examples/variants/launch.tape) renders four demos from one tape: light/dark × English/Bangla.
-
-```tape
-Variant theme=light,dark locale=en,bn
-Goto http://127.0.0.1:4174
+```toml
+[mcp_servers.rolltape]
+command = "npx"
+args = ["-y", "rolltape", "mcp"]
 ```
 
-The sample page reads `rt.theme` and `rt.locale`. Selectors stay on ids (`#new-project`, `#project-name`) so the Bangla labels do not break the tape. Output names look like `launch-light-en.gif` and `launch-dark-bn.gif`.
+[`skills/rolltape/SKILL.md`](skills/rolltape/SKILL.md) tells an agent to list directives, init a tape, check it, then render. Copy the `skills/rolltape` directory to:
 
-```bash
-node examples/variants/server.mjs
-rolltape examples/variants/launch.tape
-```
-
-## How it compares
-
-| | rolltape | VHS | Screen Studio | Arcade / Supademo | Playwright video |
-| --- | --- | --- | --- | --- | --- |
-| Target | Web apps | Terminals | Any window | Hosted product demos | Whatever the script drives |
-| Authoring | `.tape` in git | `.tape` in git | Manual recording | Browser editor | Test code |
-| Cursor, zoom, chrome | Composited | Terminal chrome | Yes | Yes | No |
-| Re-render in CI | Yes | Yes | No | Their cloud | You assemble it |
-| Privacy masking | Automatic plus selectors | No | Manual | Manual | You build it |
-| Light/dark and locales | One tape, many renders | No | No | Separate recordings | Separate scripts |
-| Runs locally | Yes | Yes | macOS app | Account required | Yes |
+| Tool | Directory |
+| --- | --- |
+| Cursor | `.cursor/skills/rolltape/` or `~/.cursor/skills/rolltape/` |
+| Claude Code | `.claude/skills/rolltape/` or `~/.claude/skills/rolltape/` |
+| Codex | `.agents/skills/rolltape/` or `~/.agents/skills/rolltape/` |
 
 ## How a render works
 
-```text
-.tape → AST → recorder (PNG states + timeline JSON)
-            → compositor (camera, cursor, chrome, captions)
-            → encoder (mp4 / webm / gif / webp / png)
+```mermaid
+flowchart LR
+  tape[".tape file"] --> parser["Parser and validator"]
+  parser --> recorder["Playwright recorder"]
+  recorder --> cache["Raw PNG states and timeline"]
+  cache --> compositor["Compositor"]
+  compositor --> encoder["Encoder"]
+  encoder --> files["GIF, MP4, WebM, WebP, PNG"]
 ```
 
-The cache key is the viewport, locale, color scheme, mask selectors, and the actions that change the page. Captions, sleep, zoom amount, background, padding, window chrome, and cursor style are applied later, so editing them is a composite, not a new browser session.
+The recorder captures the page without a cursor. The compositor draws the backdrop, window chrome, cubic-bezier cursor, click ripples, zoom, captions, and the optional `made with rolltape` mark. The encoder writes the files.
 
-`examples/showcase-app/` is the small local app behind the hero GIF. `examples/fixture/` is the page the test suite renders.
+The cache key is the viewport, locale, color scheme, mask selectors, and the actions that change the page. `Caption`, `Sleep`, zoom amount, `Background`, `Padding`, `WindowFrame`, and `Cursor` are applied in the composite. Editing them does not require a new browser run when `.rolltape/cache` is warm.
 
-## Development
+## Tape reference
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Commands and `Set` keys are case-sensitive. `click` is rejected; the message suggests `Click`. A line starting with `#` is a comment. A `#` inside a token, such as `#submit` or `#070b16`, is not a comment. Quote text that contains spaces.
+
+A tape needs one `Goto` with an `http`, `https`, or `file` URL, and it must stay under 120 seconds. With no `Output` line, rolltape writes `rolltape.gif` and `rolltape.png`.
+
+Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=button[name="Save"]`, or `testid=submit`. Durations look like `500ms` or `1.5s`.
+
+### Commands
+
+| Command | Syntax | What it does |
+| --- | --- | --- |
+| `Output` | `Output <file> [file...]` | Files to write. The extension picks the format: `.gif`, `.mp4`, `.webm`, `.webp`, `.png`. |
+| `Set` | `Set <Key> <value>` | Set one option. Keys are below. |
+| `Goto` | `Goto <url>` | Open an `http`, `https`, or `file` URL. Required. |
+| `Click` | `Click <target>` | Click a target. Draws a ripple on the synthetic cursor. |
+| `Type` | `Type [target] <text> [delay]` | Type into the focused element, or into a target. Delay is per character, default `30ms`, range `0ms`–`2000ms`. |
+| `Key` | `Key <key>` | Press a key or chord. `Cmd` and `Meta` become `Meta`. `Key Enter`, `Key Control+K`. |
+| `Press` | `Press <key>` | Alias of `Key`. |
+| `Hover` | `Hover <target>` | Move the pointer onto a target. |
+| `Scroll` | `Scroll [target] <up\|down\|left\|right> <pixels>` | Scroll the page, or a target, by 1–20000 pixels. |
+| `Wait` | `Wait <target>`, `Wait "text"`, `Wait text="Ready"`, or `Wait 1s` | Wait until text or a selector is visible, or wait a duration. Timeout default is 15s, maximum 120s. |
+| `Sleep` | `Sleep <duration>` | Hold the last frame. Maximum 30s. |
+| `Zoom` | `Zoom <target> <scale> [duration]` | Move the camera onto a target. Scale is 1–4. Default duration is 1s. |
+| `Caption` | `Caption <text> [duration]` | Draw a caption. Default duration is 2s. Maximum 30s. |
+| `Mask` | `Mask <selector>` | Redact a CSS selector, on top of the automatic masks. |
+| `Screenshot` | `Screenshot [file]` | Write a PNG of the current composited frame. The last `Screenshot` also chooses the poster used by an `Output` `.png`. With no `Screenshot`, the poster is the frame at 72% of the duration. |
+| `Variant` | `Variant <name=a,b> [name=a,b...]` | Render every combination. Each `Goto` receives `rt.<name>` query parameters. Output names gain a suffix such as `launch-dark-bn.png`. |
+
+`theme` values are `light` and `dark`. `locale` is a BCP 47 tag such as `en` or `bn`. `Set Theme both` is the same theme axis as `Variant theme=light,dark`.
+
+### Settings
+
+| Key | Values | Default | |
+| --- | --- | --- | --- |
+| `Viewport` | `<width>x<height>` | `1280x800` | Set width and height together. |
+| `Width` | 200–3840 | `1280` | Viewport width in pixels. |
+| `Height` | 200–2160 | `800` | Viewport height in pixels. |
+| `Fps` | 1–60 | `24` | Frames per second. GIF output is capped at 15 fps and 1200px wide. |
+| `Theme` | `light`, `dark`, `both` | `dark` | Page color scheme. `both` renders light and dark. |
+| `ColorScheme` | `light`, `dark`, `no-preference` | from `Theme` | `prefers-color-scheme`, when you need to override `Theme`. |
+| `Locale` | BCP 47 tag | `en-US` | Browser locale passed to Playwright. `en` is sent as `en-US`, `bn` as `bn-BD`. |
+| `Background` | color or `linear-gradient()` | theme backdrop | Padding behind the window. See the two presets below. |
+| `Padding` | 0–400 | `72` | Pixels of backdrop around the window. |
+| `WindowFrame` | `macos`, `browser`, `none` | `macos` | Chrome drawn around the page. `mac` and `osx` mean `macos`. `chrome` means `browser`. |
+| `Cursor` | `smooth`, `none` | `smooth` | Synthetic cursor. `off` and `hidden` mean `none`. |
+| `AutoZoom` | `true`, `false` | `true` | Zoom toward clicks and typing. |
+| `ZoomScale` | 1–4 | `1.5` | How far auto-zoom pushes in. |
+| `CaptionStyle` | `lower-third`, `subtitle`, `minimal` | `lower-third` | Caption treatment. |
+| `MaxGifSize` | 50KB–50MB | `4MB` | The GIF encoder lowers fps, then width, until the file fits or it reaches 8 fps and 480px. |
+| `Social` | `true`, `false` | `false` | Also write a 720×1280 MP4, reframed along the camera path. `demo.gif` produces `demo-9x16.mp4`. |
+| `Watermark` | `true`, `false` | `true` | Draw the small `made with rolltape` mark. |
+
+Booleans also accept `on`, `off`, `yes`, `no`, `1`, and `0`.
+
+When `Background` is omitted, the theme supplies a backdrop:
+
+| Theme | Preset |
+| --- | --- |
+| dark | `linear-gradient(145deg, #070b16 0%, #16132b 46%, #2a1030 100%)` |
+| light | `linear-gradient(145deg, #f8fafc 0%, #e7eef8 50%, #f3e8ff 100%)` |
+
+A custom background is one of `black`, `white`, `transparent`, `red`, `blue`, `green`, `gray`, `grey`, `orange`, `purple`, `pink`, `teal`, `navy`, `silver`, `maroon`, `olive`, `lime`, `aqua`, `fuchsia`, `yellow`, `cyan`, `magenta`, a `#rgb` / `#rgba` / `#rrggbb` / `#rrggbbaa` color, `rgb()` / `rgba()` / `hsl()` / `hsla()`, or `linear-gradient()`.
+
+### Privacy masks
+
+Before each frame is written, rolltape redacts `input[type="password"]`, `input[type="email"]`, and inputs whose autocomplete mentions `password`. It also redacts text matching an email address or a common API-key shape: `sk-…`, `ghp_` / `gho_` / `ghu_` / `ghs_` / `ghr_`, `github_pat_…`, `AIza…`, `xox…`, `AKIA…`, `glpat-…`, Stripe `sk_` / `rk_` / `pk_` keys, and `npm_…`. `Mask "[data-private]"` adds your own selectors.
+
+## CLI
+
+```bash
+rolltape demo.tape --serve "npm run dev" --out dist/media --format gif,mp4,png
+rolltape check demo.tape
+rolltape init
+rolltape record http://localhost:3000 -o demo.tape
+rolltape mcp
+```
+
+`rolltape <file>` is the default command. It renders GIF, MP4, WebM, WebP, and PNG, whichever the tape's `Output` lines name.
+
+| Flag | Meaning |
+| --- | --- |
+| `--serve <cmd>` | Start a command, wait for the tape URL, record, then stop it. |
+| `--out <dir>` | Write outputs into this directory. |
+| `--format <list>` | Replace outputs, for example `gif,mp4,png`. |
+| `--no-cache` | Record again even if the raw capture is cached. |
+| `--variant <pair...>` | Render one cell of a matrix, for example `--variant theme=dark locale=bn`. |
+| `--verbose` | Print each capture and composite step. |
+
+| Command | Flags |
+| --- | --- |
+| `rolltape check <file>` | Validate syntax and option values. Errors include a line, a column, and a caret. |
+| `rolltape init` | `-o, --out <file>` writes the tape (default `demo.tape`). `-f, --force` overwrites it. |
+| `rolltape record <url>` | `-o, --out <file>` is required. `--headless` hides the browser. `--width` and `--height` default to 1280 and 800. The URL must be `http`, `https`, or `file`. |
+| `rolltape mcp` | Start the stdio MCP server. No flags. |
+| `--help`, `--version` | Usage, and the current version. |
+
+`record` turns a browsing session into a tape. Selectors prefer visible text, then role, then `data-testid`, then CSS. Close the browser window when you are done.
+
+## How it compares
+
+rolltape records a web page. It does not record native windows or audio.
+
+| | rolltape | Screen Studio | Playwright video | Charm VHS |
+| --- | --- | --- | --- | --- |
+| Target | Web pages | Any window on macOS | The browser session a script drives | Terminals |
+| Authoring | A `.tape` file in git | Record, then edit the timeline | Test code | A `.tape` file in git |
+| Cursor, zoom, chrome | Composited after capture | Yes, in the editor | The browser's own picture | Terminal chrome |
+| Light, dark, locales | One tape, many renders | A recording each | A script each | No |
+| Privacy masking | Automatic, plus `Mask` | Manual | You build it | No |
+| Re-render in CI | The GitHub Action | Record again | Run the test again | `vhs` in CI |
+| Runs locally | Node 20+ | macOS app | Node | Yes |
+| Outputs | GIF, MP4, WebM, WebP, PNG | Exported video | WebM, unless you configure another format | GIF, MP4, WebM |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The pictures in this README are rendered by rolltape from [`examples/showcase/`](examples/showcase/) and [`examples/variants/launch.tape`](examples/variants/launch.tape).
 
 ```bash
 pnpm install
 pnpm --filter @rolltape/recorder exec playwright install chromium
+pnpm typecheck
+pnpm build
 pnpm test
 pnpm hero
 ```
