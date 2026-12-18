@@ -17,7 +17,7 @@ describe("variants example", () => {
     const goto = bangla?.config.actions.find((action) => action.kind === "goto");
     expect(goto && goto.kind === "goto" ? goto.url : "").toContain("rt.theme=dark");
     expect(goto && goto.kind === "goto" ? goto.url : "").toContain("rt.locale=bn");
-    expect(bangla?.config.outputs[0]?.file).toContain("launch-dark-bn.gif");
+    expect(bangla?.config.outputs[0]?.file).toContain("launch-dark-bn.png");
     expect(bangla?.config.locale).toBe("bn");
     expect(bangla?.config.colorScheme).toBe("dark");
   });

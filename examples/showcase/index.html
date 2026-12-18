@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vellum</title>
+    <style>
+      @font-face {
+        font-family: Fraunces;
+        src: url("/fonts/fraunces-400.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: Fraunces;
+        src: url("/fonts/fraunces-400i.woff2") format("woff2");
+        font-weight: 400;
+        font-style: italic;
+        font-display: block;
+      }
+      @font-face {
+        font-family: Fraunces;
+        src: url("/fonts/fraunces-600.woff2") format("woff2");
+        font-weight: 600;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: Outfit;
+        src: url("/fonts/outfit-400.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: Outfit;
+        src: url("/fonts/outfit-500.woff2") format("woff2");
+        font-weight: 500;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: Outfit;
+        src: url("/fonts/outfit-600.woff2") format("woff2");
+        font-weight: 600;
+        font-style: normal;
+        font-display: block;
+      }
+
+      :root {
+        color-scheme: dark;
+        --bg: #12100e;
+        --ink: #f6f0e6;
+        --muted: #cbbba8;
+        --faint: #8d7d6c;
+        --line: rgba(246, 240, 230, 0.14);
+        --accent: #e58a45;
+        --accent-ink: #2a160c;
+        --bar: #efe4d4;
+        --field: rgba(246, 240, 230, 0.04);
+      }
+
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        background:
+          radial-gradient(980px 460px at 100% -8%, rgba(229, 138, 69, 0.2), transparent 46%),
+          radial-gradient(720px 420px at -10% 110%, rgba(88, 58, 36, 0.55), transparent 52%),
+          linear-gradient(180deg, #1b1713 0%, #12100e 42%, #0d0b0a 100%);
+        color: var(--ink);
+        font-family: Outfit, "Segoe UI", sans-serif;
+        overflow: hidden;
+        position: relative;
+      }
+      ::selection { background: #e58a45; color: #2a160c; }
+      button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+      input:focus, input:focus-visible { outline: none; }
+
+      #stage {
+        height: 508px;
+        padding: 28px 96px 0;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 44px;
+      }
+      .mark {
+        font-family: Fraunces, Georgia, serif;
+        font-style: italic;
+        font-weight: 400;
+        font-size: 26px;
+        letter-spacing: -0.03em;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border: 0;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font: 600 14px Outfit, sans-serif;
+        letter-spacing: 0.01em;
+        padding: 10px 14px 10px 12px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      button svg { display: block; }
+
+      h1 {
+        margin: 22px 0 0;
+        font-family: Fraunces, Georgia, serif;
+        font-weight: 600;
+        font-size: 64px;
+        line-height: 0.95;
+        letter-spacing: -0.035em;
+        min-height: 64px;
+      }
+      h1[data-empty="true"] { color: var(--faint); font-weight: 400; }
+
+      .composer {
+        margin-top: 18px;
+        display: grid;
+        grid-template-columns: 148px 340px;
+        align-items: center;
+        gap: 12px;
+        height: 48px;
+        border-bottom: 1px solid var(--line);
+      }
+      label {
+        font-size: 13px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      input {
+        width: 100%;
+        border: 0;
+        background: transparent;
+        color: var(--ink);
+        font: 500 20px Outfit, sans-serif;
+        padding: 0;
+        outline: none;
+        caret-color: var(--accent);
+      }
+      input::placeholder { color: var(--faint); }
+      .composer.armed {
+        border-bottom-color: var(--accent);
+      }
+
+      .metrics {
+        display: grid;
+        grid-template-columns: 1.1fr 1fr 1fr;
+        margin-top: 16px;
+        height: 58px;
+      }
+      .metrics div {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+        padding-right: 18px;
+      }
+      .metrics div + div {
+        border-left: 1px solid var(--line);
+        padding-left: 22px;
+      }
+      .metrics b {
+        font-family: Fraunces, Georgia, serif;
+        font-size: 28px;
+        font-weight: 600;
+        letter-spacing: -0.03em;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+      }
+      .metrics span {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      #chart { margin-top: 14px; }
+      .chart-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        height: 22px;
+      }
+      .chart-head strong { font-weight: 600; font-size: 14px; }
+      .chart-head em {
+        font-style: normal;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .plot {
+        height: 118px;
+        margin-top: 8px;
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 18px;
+        align-items: end;
+        border-bottom: 1px solid var(--line);
+      }
+      .plot i {
+        display: block;
+        border-radius: 5px 5px 0 0;
+        background: var(--bar);
+        min-height: 8px;
+      }
+      .plot i.today { background: var(--accent); }
+      .days {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 18px;
+        margin-top: 8px;
+      }
+      .days span {
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+      }
+
+      #footnote {
+        position: absolute;
+        left: 96px;
+        right: 96px;
+        bottom: 18px;
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <header>
+        <div class="mark">Vellum</div>
+        <button id="new-project" type="button">
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M7 1.5v11M1.5 7h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" />
+          </svg>
+          New release
+        </button>
+      </header>
+      <h1 id="title" data-empty="true">Untitled</h1>
+      <div class="composer" id="composer">
+        <label id="name-label" for="project-name">Release name</label>
+        <input id="project-name" placeholder="Name the release" autocomplete="off" />
+      </div>
+      <section class="metrics" aria-label="Release metrics">
+        <div><b id="metric-trials">128</b><span>Trials this week</span></div>
+        <div><b id="metric-activation">64%</b><span>Activation</span></div>
+        <div><b id="metric-week">41%</b><span>Still active, week four</span></div>
+      </section>
+      <section id="chart">
+        <div class="chart-head">
+          <strong>Seven days</strong>
+          <em id="chart-meta">Waiting for a name</em>
+        </div>
+        <div id="bars" class="plot"></div>
+        <div class="days">
+          <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+        </div>
+      </section>
+    </div>
+    <p id="footnote"><span>Drafts stay on this machine.</span><span>Private ledger</span></p>
+    <script>
+      const bars = document.getElementById("bars");
+      const title = document.getElementById("title");
+      const meta = document.getElementById("chart-meta");
+      const trials = document.getElementById("metric-trials");
+      const week = document.getElementById("metric-week");
+
+      function paint(name) {
+        const named = name.trim();
+        title.textContent = named || "Untitled";
+        title.dataset.empty = named ? "false" : "true";
+        meta.textContent = named ? named.length + " characters · live" : "Waiting for a name";
+        let seed = 17;
+        for (let i = 0; i < named.length; i++) seed += named.charCodeAt(i);
+        trials.textContent = String(96 + (seed % 70));
+        week.textContent = 30 + (seed % 28) + "%";
+        bars.replaceChildren();
+        for (let i = 0; i < 7; i++) {
+          const code = named.charCodeAt(i % Math.max(named.length, 1)) || 70;
+          const height = 28 + ((code * (i + 3) + seed) % 96);
+          const bar = document.createElement("i");
+          if (i === 6) bar.className = "today";
+          bar.style.height = height + "px";
+          bars.append(bar);
+        }
+      }
+
+      document.getElementById("new-project").addEventListener("click", () => {
+        document.getElementById("composer").classList.add("armed");
+        document.getElementById("project-name").focus();
+      });
+      document.getElementById("project-name").addEventListener("input", (event) => {
+        paint(event.target.value);
+      });
+      paint("");
+
+      document.fonts.ready.then(async () => {
+        await document.fonts.load("600 64px Fraunces");
+        await document.fonts.load("500 20px Outfit");
+        document.documentElement.dataset.fonts = document.fonts.check("600 64px Fraunces") ? "ready" : "missing";
+      });
+    </script>
+  </body>
+</html>

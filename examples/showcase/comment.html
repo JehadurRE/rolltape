@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pull request comment</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --canvas: #f6f8fa;
+        --paper: #ffffff;
+        --ink: #1f2328;
+        --muted: #59636e;
+        --line: #d1d9e0;
+        --code-bg: #eff2f5;
+        --green: #1f883d;
+        --accent: #0969da;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        background: var(--canvas);
+        color: var(--ink);
+        font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        overflow: hidden;
+      }
+      .thread { padding: 28px 36px 0; }
+      .context {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin: 0 0 14px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .context strong { color: var(--ink); font-weight: 600; }
+      .comment {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--paper);
+        overflow: hidden;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        background: #f6f8fa;
+        border-bottom: 1px solid var(--line);
+      }
+      .avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: #1f2328;
+        color: #fff;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        flex: none;
+      }
+      .who { font-weight: 600; }
+      .bot {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 0 6px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+        margin-left: 4px;
+      }
+      .when { color: var(--muted); }
+      .body { padding: 12px 16px 16px; }
+      h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+      p { margin: 0 0 12px; }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12.5px;
+        background: var(--code-bg);
+        padding: 2px 5px;
+        border-radius: 6px;
+      }
+      table { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: 13px; }
+      th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+      th { background: #f6f8fa; font-weight: 600; }
+      h3 { margin: 4px 0 8px; font-size: 16px; font-weight: 600; }
+      .shot {
+        display: block;
+        width: 280px;
+        height: auto;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+      }
+      .status-changed { color: #9a6700; font-weight: 600; }
+      .status-added { color: var(--green); font-weight: 600; }
+      a { color: var(--accent); text-decoration: none; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <div class="thread" id="comment">
+      <p class="context">Comment on pull request <strong>#128</strong> · rolltape demos</p>
+      <article class="comment">
+        <header class="head">
+          <div class="avatar" aria-hidden="true">rt</div>
+          <div>
+            <span class="who">github-actions</span><span class="bot">bot</span>
+            <span class="when">commented</span>
+          </div>
+        </header>
+        <div class="body">
+          <h2>rolltape</h2>
+          <p>Rendered 2 outputs at <code>b282392</code>. 1 changed, 1 added.</p>
+          <table>
+            <thead>
+              <tr><th>Demo</th><th>Status</th><th>Diff</th><th>Size</th><th>Duration</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>assets/hero-demo.gif</code></td>
+                <td class="status-changed">changed</td>
+                <td>bytes changed</td>
+                <td>0.92 MB</td>
+                <td>5.9s</td>
+              </tr>
+              <tr>
+                <td><code>assets/hero-demo.png</code></td>
+                <td class="status-added">added</td>
+                <td>no baseline</td>
+                <td>181.4 KB</td>
+                <td>5.9s</td>
+              </tr>
+            </tbody>
+          </table>
+          <h3>Before and after</h3>
+          <table>
+            <thead>
+              <tr><th>Demo</th><th>Before</th><th>After</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>assets/hero-demo.gif</code></td>
+                <td><img class="shot" src="/assets/hero-demo.png" alt="hero demo before" /></td>
+                <td>bytes changed · 0.92 MB · 5.9s</td>
+              </tr>
+              <tr>
+                <td><code>assets/hero-demo.png</code></td>
+                <td>—</td>
+                <td>no baseline · 181.4 KB · 5.9s</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>New renders are in the <a href="#rolltape-artifact">rolltape artifact</a>.</p>
+        </div>
+      </article>
+    </div>
+  </body>
+</html>
