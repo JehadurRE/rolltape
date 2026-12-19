@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- The README is now rendered with rolltape itself: hero GIF, before/after frames, the light/dark × English/Bangla variant gallery, and a pull request comment preview, all from the tapes in `examples/`. This release exists so the npm page picks up the new visuals. No CLI behaviour changes.
+
 ## 0.2.0
 
 ### Added
