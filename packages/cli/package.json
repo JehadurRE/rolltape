@@ -21,7 +21,7 @@
   ],
   "scripts": {
     "build": "tsup && node ./scripts/verify-bundle.mjs",
-    "prepack": "pnpm run build && node ./scripts/prepack.mjs",
+    "prepack": "npm run build && node ./scripts/prepack.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
