@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Captions, window titles, and key badges in Bangla (and other non-Latin scripts) rendered as tofu boxes. The compositor drew text with a single Latin font family and the rasterizer never fell back. It now uses a fallback stack — primary face, bundled Noto Sans Bengali (Regular + SemiBold, OFL, shipped in `dist/fonts`), then per-script system families (Noto, Kohinoor Bangla, Nirmala UI, PingFang, …) — so mixed Bangla/English captions shape correctly even on machines and CI runners with no Bengali system font.
+
 ## 0.3.0
 
 ### Added

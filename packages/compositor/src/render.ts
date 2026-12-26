@@ -1,43 +1,17 @@
-import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { GlobalFonts, createCanvas, loadImage, type Image } from "@napi-rs/canvas";
+import { createCanvas, loadImage, type Image } from "@napi-rs/canvas";
 import type { CaptionMark, HighlightMark, KeyMark, RecordingTimeline } from "@rolltape/core";
 import { buildZoomSpans, cameraAt, frameAt, sourceRect } from "./camera.js";
 import { cursorAt, cursorPressed, dragPressed, ripplesAt } from "./cursor.js";
 import { clamp } from "./easing.js";
+import { ensureFonts } from "./fonts.js";
 import { parseLinearGradient } from "./gradient.js";
 import { SOCIAL_SIZE, backgroundOf, chromeHeight, outputSize, type CompositeStyle } from "./style.js";
 
+export { ensureFonts };
+
 type DrawCtx = ReturnType<ReturnType<typeof createCanvas>["getContext"]>;
-
-let fontFamily = "sans-serif";
-let fontsReady = false;
-
-export function ensureFonts(): string {
-  if (fontsReady) return fontFamily;
-  const candidates = [
-    "/usr/share/fonts/truetype/macos/Inter-Regular.ttf",
-    "/usr/share/fonts/truetype/macos/Inter-SemiBold.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-  ];
-  let registered = false;
-  for (const file of candidates) {
-    if (!existsSync(file)) continue;
-    try {
-      GlobalFonts.registerFromPath(file, "Rolltape Sans");
-      registered = true;
-    } catch {
-      // A face that is already registered still leaves the family usable.
-    }
-  }
-  fontFamily = registered ? "Rolltape Sans" : "sans-serif";
-  fontsReady = true;
-  return fontFamily;
-}
 
 export function formatCombo(combo: string): string {
   return combo
