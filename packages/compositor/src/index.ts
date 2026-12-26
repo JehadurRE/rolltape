@@ -6,12 +6,15 @@ export { EASE_IN_OUT, EASE_OUT, clamp, cubicBezier, lerp } from "./easing.js";
 export { parseLinearGradient } from "./gradient.js";
 export type { ColorStop, LinearGradient } from "./gradient.js";
 export { activeHighlight, captionOpacity, compositeRecording, drawFrame, ensureFonts, formatCombo, highlightAlpha } from "./render.js";
-export type { CompositeResult } from "./render.js";
+export type { AspectComposite, CompositeResult } from "./render.js";
+export type { CustomFont } from "./fonts.js";
 export {
+  ASPECT_SIZES,
   DARK_BACKGROUND,
   LIGHT_BACKGROUND,
   SOCIAL_SIZE,
   backgroundOf,
+  canvasSize,
   chromeHeight,
   outputSize,
   styleFromConfig,

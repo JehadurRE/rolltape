@@ -7,6 +7,8 @@ export {
 } from "./ast.js";
 export type {
   Action,
+  AspectName,
+  AspectPreset,
   BBox,
   CaptionMark,
   CaptionStyleName,
@@ -22,6 +24,7 @@ export type {
   OutputFormat,
   OutputSpec,
   PointerKeyframe,
+  QualityName,
   RecordingTimeline,
   ResolvedTape,
   ScrollDirection,
@@ -30,7 +33,9 @@ export type {
   TapeConfig,
   TapeDocument,
   ThemeName,
+  UploadStatement,
   VariantAxis,
+  WebmCodecName,
   WindowFrameName,
   ZoomMark,
 } from "./ast.js";
@@ -43,15 +48,20 @@ export { parseTarget, quoteTape } from "./selector.js";
 export type { Target } from "./selector.js";
 export { formatBytes, formatDuration, parseBoolean, parseBytes, parseDuration, parseNumber } from "./units.js";
 export {
+  OUTPUT_FORMATS,
   effectiveColorScheme,
   estimateDuration,
   formatFromFile,
   isBackground,
+  isFontFile,
   isLocale,
   isUrl,
   normalizeKey,
+  parseAspect,
+  tapeFileRefs,
   validateTape,
 } from "./validator.js";
+export type { TapeFileRef } from "./validator.js";
 export {
   expandVariants,
   filterVariants,

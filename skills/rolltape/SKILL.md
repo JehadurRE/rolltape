@@ -5,7 +5,7 @@ description: Render polished web-app demo GIFs and videos from a .tape script. U
 
 # rolltape
 
-rolltape turns a short `.tape` file into a demo GIF, MP4, WebM, WebP, or PNG. The cursor, zoom, and window chrome are drawn after capture, so re-renders stay stable.
+rolltape turns a short `.tape` file into a demo GIF, MP4, WebM (VP9/AV1), WebP, APNG, PNG, and SRT/VTT caption sidecars. The cursor, zoom, and window chrome are drawn after capture, so re-renders stay stable.
 
 ## Tools
 
@@ -46,6 +46,11 @@ Sleep 800ms
 - `Mask "[data-private]"` redacts extra elements. Passwords, emails, and common API-key shapes are already masked.
 - Keep the tape under two minutes. Do not invent commands. If a line is rejected, the message names the legal value.
 - `Set Scale 1|2|3` is capture density (default `2`, retina). `Highlight "#chart" 1.6s` spotlights a target. `Drag "#card" "#done" 900ms` presses, moves, and releases between two targets in the same viewport.
+- Formats: one `Output` line can name `.gif .mp4 .webm .webp .png .apng .srt .vtt`. `Set Quality draft|standard|high`, `Set WebmCodec vp9|av1`, `Set WebpQuality 0-100`, `Set MaxSize 3MB` (GIF budget, alias of `MaxGifSize`). `Set Fps` goes to 60; GIFs cap at 15.
+- Canvases: `Set Aspect native|16:9|1:1|9:16|4:3` for the primary size, `Set Aspects 16:9,1:1,9:16` for extra suffixed copies. `Set Social true` still adds the 720×1280 MP4.
+- `Upload "#file-input" demo/sample.docx` sets a file on a hidden file input. Paths are relative to the tape and must exist.
+- `Mock POST "**/api/convert/**" 200 fixtures/convert.json` stubs an API deterministically (inline JSON and `delay=250ms` also work; `MockHar fixtures/session.har` replays a HAR). Declare mocks before `Goto` to stub from navigation. Fixtures must never contain real tokens.
+- `Set Font fonts/Display.ttf` (or an installed family) styles captions, title, key badges, and watermark, with script fallbacks kept. Changing it does not re-record.
 - While iterating, `rolltape demo.tape --watch` re-renders on every tape edit and previews the latest output locally.
 
 ## Variants

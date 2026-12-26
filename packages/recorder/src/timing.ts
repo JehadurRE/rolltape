@@ -11,6 +11,7 @@ export const TIMING = {
   hoverHold: 240,
   waitHold: 180,
   dragHold: 260,
+  uploadHold: 340,
 } as const;
 
 export function clamp(value: number, min: number, max: number): number {

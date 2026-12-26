@@ -52,6 +52,20 @@ export function printStatement(statement: Statement): string {
       return statement.path ? `Screenshot ${statement.path}` : "Screenshot";
     case "variant":
       return `Variant ${statement.dimensions.map((dim) => `${dim.name}=${dim.values.join(",")}`).join(" ")}`;
+    case "upload":
+      return `Upload ${quoteTape(statement.target)} ${statement.files.map((file) => quoteTape(file)).join(" ")}`;
+    case "mock": {
+      const body =
+        statement.body?.kind === "inline"
+          ? ` ${JSON.stringify(statement.body.json)}`
+          : statement.body?.kind === "file"
+            ? ` ${quoteTape(statement.body.file)}`
+            : "";
+      const delay = statement.delayMs !== undefined ? ` delay=${formatDuration(statement.delayMs)}` : "";
+      return `Mock ${statement.method} ${JSON.stringify(statement.pattern)} ${statement.status}${body}${delay}`;
+    }
+    case "mockHar":
+      return `MockHar ${quoteTape(statement.file)}`;
     default:
       return "";
   }

@@ -1,13 +1,13 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createCanvas, loadImage, type Image } from "@napi-rs/canvas";
-import type { CaptionMark, HighlightMark, KeyMark, RecordingTimeline } from "@rolltape/core";
+import { TapeError, type AspectName, type AspectPreset, type CaptionMark, type HighlightMark, type KeyMark, type RecordingTimeline } from "@rolltape/core";
 import { buildZoomSpans, cameraAt, frameAt, sourceRect } from "./camera.js";
 import { cursorAt, cursorPressed, dragPressed, ripplesAt } from "./cursor.js";
 import { clamp } from "./easing.js";
 import { ensureFonts } from "./fonts.js";
 import { parseLinearGradient } from "./gradient.js";
-import { SOCIAL_SIZE, backgroundOf, chromeHeight, outputSize, type CompositeStyle } from "./style.js";
+import { ASPECT_SIZES, SOCIAL_SIZE, backgroundOf, chromeHeight, outputSize, type CompositeStyle } from "./style.js";
 
 export { ensureFonts };
 
@@ -67,6 +67,13 @@ export interface CompositeResult {
   height: number;
   posterIndex: number;
   social?: CompositeResult;
+  /** Set Aspects extra canvases, one per preset. */
+  aspects?: AspectComposite[];
+}
+
+export interface AspectComposite {
+  aspect: AspectPreset;
+  result: CompositeResult;
 }
 
 export async function compositeRecording(options: {
@@ -76,6 +83,13 @@ export async function compositeRecording(options: {
   social?: boolean;
   log?: (message: string) => void;
 }): Promise<CompositeResult> {
+  if (options.style.font && ensureFonts(options.style.font) === null) {
+    const loc = options.style.fontLoc ?? { line: 1, column: 1 };
+    throw new TapeError(
+      `Set Font file not found or unreadable: ${options.style.font.file ?? options.style.font.family}. Paths are relative to the tape file.`,
+      { file: options.style.tapeFile ?? "tape", line: loc.line, column: loc.column },
+    );
+  }
   ensureFonts();
   const images = new Map<string, Image>();
   const load = async (file: string) => {
@@ -90,10 +104,25 @@ export async function compositeRecording(options: {
     timeline: options.timeline,
     style: options.style,
     outDir: options.outDir,
-    social: false,
+    mode: options.style.aspect,
     load,
     log: options.log,
   });
+
+  const extras: AspectComposite[] = [];
+  for (const aspect of options.style.aspects) {
+    if (aspect === options.style.aspect) continue;
+    const result = await renderSequence({
+      timeline: options.timeline,
+      style: options.style,
+      outDir: path.join(options.outDir, `aspect-${aspect.replace(":", "x")}`),
+      mode: aspect,
+      load,
+      log: options.log,
+    });
+    extras.push({ aspect, result });
+  }
+  if (extras.length > 0) native.aspects = extras;
 
   if (!options.social) return native;
 
@@ -101,22 +130,29 @@ export async function compositeRecording(options: {
     timeline: options.timeline,
     style: options.style,
     outDir: path.join(options.outDir, "social"),
-    social: true,
+    mode: "social",
     load,
     log: options.log,
   });
   return { ...native, social };
 }
 
+type FrameMode = AspectName | "social";
+
 async function renderSequence(options: {
   timeline: RecordingTimeline;
   style: CompositeStyle;
   outDir: string;
-  social: boolean;
+  mode: FrameMode;
   load: (file: string) => Promise<Image>;
   log?: (message: string) => void;
 }): Promise<CompositeResult> {
-  const size = options.social ? SOCIAL_SIZE : outputSize(options.style);
+  const size =
+    options.mode === "social"
+      ? SOCIAL_SIZE
+      : options.mode === "native"
+        ? outputSize(options.style)
+        : ASPECT_SIZES[options.mode];
   const fps = options.style.fps;
   const duration = Math.max(1, options.timeline.durationMs);
   const frameCount = Math.max(1, Math.round((duration / 1000) * fps));
@@ -135,13 +171,13 @@ async function renderSequence(options: {
       timeline: options.timeline,
       image,
       t,
-      social: options.social,
+      mode: options.mode,
       spans,
     });
     const file = path.join(options.outDir, `frame_${String(index + 1).padStart(5, "0")}.png`);
     await writeFile(file, canvas.toBuffer("image/png"));
     if (options.log && (index === 0 || index === frameCount - 1 || index % 20 === 0)) {
-      options.log(`composite ${index + 1}/${frameCount}${options.social ? " social" : ""}`);
+      options.log(`composite ${index + 1}/${frameCount}${options.mode === "native" ? "" : ` ${options.mode}`}`);
     }
   }
 
@@ -175,26 +211,32 @@ interface DrawInput {
   timeline: RecordingTimeline;
   image: Image;
   t: number;
-  social: boolean;
+  /** Legacy alias: social: true is the 720x1280 reframe. */
+  social?: boolean;
+  mode?: FrameMode;
   spans: ReturnType<typeof buildZoomSpans>;
 }
 
 export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
-  const { style, timeline, image, t, social, spans } = input;
-  const family = ensureFonts();
-  const size = social ? SOCIAL_SIZE : outputSize(style);
+  const { style, timeline, image, t, spans } = input;
+  const mode: FrameMode = input.mode ?? (input.social ? "social" : style.aspect);
+  const social = mode === "social";
+  const family = (style.font ? ensureFonts(style.font) : null) ?? ensureFonts();
+  const size = social ? SOCIAL_SIZE : mode === "native" ? outputSize(style) : ASPECT_SIZES[mode];
   // Layout, chrome, captions, and the cursor are authored in CSS pixels;
-  // the canvas is `scale` times denser so retina captures stay sharp.
-  // The social reframe keeps its fixed 720x1280 canvas.
-  const density = social ? 1 : Math.max(1, style.scale);
+  // the native canvas is `scale` times denser so retina captures stay
+  // sharp. Social and aspect canvases are fixed sizes (density 1); the
+  // window is fitted onto the backdrop instead.
+  const density = mode === "native" ? Math.max(1, style.scale) : 1;
   const logical = { width: size.width / density, height: size.height / density };
   ctx.clearRect(0, 0, size.width, size.height);
   ctx.save();
   ctx.scale(density, density);
   paintBackground(ctx, logical.width, logical.height, backgroundOf(style));
 
-  const layout = layoutWindow(style, logical.width, logical.height, social);
   const camera = cameraAt(spans, t, { width: style.pageWidth, height: style.pageHeight });
+  const focusY = style.pageHeight > 0 ? camera.cy / style.pageHeight : 0.5;
+  const layout = layoutWindow(style, logical.width, logical.height, mode, focusY);
   const src = sourceRect(camera, { width: style.pageWidth, height: style.pageHeight });
   const dark = style.theme === "dark";
 
@@ -378,9 +420,15 @@ interface WindowLayout {
   radius: number;
 }
 
-function layoutWindow(style: CompositeStyle, canvasW: number, canvasH: number, social: boolean): WindowLayout {
+function layoutWindow(
+  style: CompositeStyle,
+  canvasW: number,
+  canvasH: number,
+  mode: FrameMode,
+  focusY = 0.5,
+): WindowLayout {
   const radius = 18;
-  if (!social) {
+  if (mode === "native") {
     const chrome = chromeHeight(style.windowFrame);
     return {
       x: style.padding,
@@ -395,23 +443,56 @@ function layoutWindow(style: CompositeStyle, canvasW: number, canvasH: number, s
       radius,
     };
   }
-  const pad = 40;
-  const chrome = style.windowFrame === "none" ? 0 : style.windowFrame === "browser" ? 44 : 34;
-  const contentW = canvasW - pad * 2;
-  const contentH = contentW * (style.pageHeight / style.pageWidth);
+  if (mode === "social") {
+    const pad = 40;
+    const chrome = style.windowFrame === "none" ? 0 : style.windowFrame === "browser" ? 44 : 34;
+    const contentW = canvasW - pad * 2;
+    const contentH = contentW * (style.pageHeight / style.pageWidth);
+    const h = contentH + chrome;
+    const y = clamp((canvasH - h) * 0.28, pad, canvasH - h - pad);
+    return {
+      x: pad,
+      y,
+      w: contentW,
+      h,
+      chrome,
+      contentX: pad,
+      contentY: y + chrome,
+      contentW,
+      contentH,
+      radius: 22,
+    };
+  }
+  // Aspect preset: fit the whole window (page + chrome) on the backdrop,
+  // preserving the page aspect. 9:16 keeps the social placement bias —
+  // upper third, drifting with the active zoom target — so captions and
+  // platform UI have room below; the other presets centre the window.
+  const margin = Math.round(Math.min(canvasW, canvasH) * 0.055);
+  const chromeCss = chromeHeight(style.windowFrame);
+  const fit = Math.min(
+    (canvasW - margin * 2) / style.pageWidth,
+    (canvasH - margin * 2) / (style.pageHeight + chromeCss),
+  );
+  const contentW = style.pageWidth * fit;
+  const contentH = style.pageHeight * fit;
+  const chrome = chromeCss * fit;
   const h = contentH + chrome;
-  const y = clamp((canvasH - h) * 0.28, pad, canvasH - h - pad);
+  const x = (canvasW - contentW) / 2;
+  const y =
+    mode === "9:16"
+      ? clamp((canvasH - h) * clamp(0.28 + (focusY - 0.5) * 0.24, 0.14, 0.44), margin, canvasH - h - margin)
+      : (canvasH - h) / 2;
   return {
-    x: pad,
+    x,
     y,
     w: contentW,
     h,
     chrome,
-    contentX: pad,
+    contentX: x,
     contentY: y + chrome,
     contentW,
     contentH,
-    radius: 22,
+    radius: Math.max(10, 18 * fit),
   };
 }
 

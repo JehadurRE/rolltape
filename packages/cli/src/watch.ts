@@ -28,6 +28,9 @@ const CONTENT_TYPES: Record<string, string> = {
   ".mp4": "video/mp4",
   ".webm": "video/webm",
   ".webp": "image/webp",
+  ".apng": "image/apng",
+  ".srt": "text/plain; charset=utf-8",
+  ".vtt": "text/vtt; charset=utf-8",
 };
 
 /**
@@ -168,7 +171,9 @@ function createPreviewServer(getSummary: () => RenderSummary | undefined, getVer
         const media =
           output.format === "mp4" || output.format === "webm"
             ? `<video src="/file/${index}?v=${getVersion()}" autoplay loop muted playsinline controls></video>`
-            : `<img src="/file/${index}?v=${getVersion()}" alt="${name}" />`;
+            : output.format === "srt" || output.format === "vtt"
+              ? `<p><a href="/file/${index}?v=${getVersion()}">${name}</a></p>`
+              : `<img src="/file/${index}?v=${getVersion()}" alt="${name}" />`;
         return `<figure>${media}<figcaption>${name} · ${output.width}×${output.height}</figcaption></figure>`;
       })
       .join("\n");

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,8 +84,40 @@ function register(file: string, family: string): boolean {
 }
 
 let fontStack: string | null = null;
+const customStacks = new Map<string, string>();
 
-export function ensureFonts(): string {
+export interface CustomFont {
+  /** Installed family name, used as-is at the front of the stack. */
+  family?: string;
+  /** Absolute path to a font file to register and put first. */
+  file?: string;
+}
+
+/**
+ * The caption/chrome font stack. With a Set Font custom font, that family
+ * (or registered file) goes first and the script fallbacks stay after it,
+ * so a Latin display face never brings back tofu for Bangla captions.
+ * Returns null when a font file cannot be registered (missing/corrupt).
+ */
+export function ensureFonts(): string;
+export function ensureFonts(custom: CustomFont): string | null;
+export function ensureFonts(custom?: CustomFont): string | null {
+  const base = baseFontStack();
+  if (!custom?.family && !custom?.file) return base;
+  const key = custom.file ?? `family:${custom.family}`;
+  const cached = customStacks.get(key);
+  if (cached) return cached;
+  let family = custom.family;
+  if (custom.file) {
+    family = `Rolltape Custom ${createHash("sha256").update(custom.file).digest("hex").slice(0, 10)}`;
+    if (!register(custom.file, family)) return null;
+  }
+  const stack = `"${family}", ${base}`;
+  customStacks.set(key, stack);
+  return stack;
+}
+
+function baseFontStack(): string {
   if (fontStack) return fontStack;
 
   let primary = false;

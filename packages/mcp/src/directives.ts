@@ -26,7 +26,7 @@ export interface DirectiveCatalog {
 const COMMAND_DOCS = {
   Output: {
     syntax: "Output <file> [file...]",
-    summary: "Files to write. Extensions choose the format: .gif .mp4 .webm .webp .png.",
+    summary: "Files to write. Extensions choose the format: .gif .mp4 .webm .webp .png .apng, plus .srt/.vtt caption sidecars.",
     example: "Output demo.gif demo.mp4 demo.png",
   },
   Set: {
@@ -109,6 +109,21 @@ const COMMAND_DOCS = {
     summary: "Write a PNG of the current composited frame.",
     example: "Screenshot shot.png",
   },
+  Upload: {
+    syntax: "Upload <target> <file> [file...]",
+    summary: "Set files on an <input type=file>, hidden inputs included. Paths are relative to the tape file and must exist.",
+    example: 'Upload "#file-input" demo/sample.docx',
+  },
+  Mock: {
+    syntax: 'Mock <METHOD|*> <urlPattern> <status> [json|fixture] [delay=<duration>]',
+    summary: "Stub a network route deterministically. Body is inline JSON or a fixture file relative to the tape. Declared before Goto, it is installed before navigation. Fixtures must not contain real tokens.",
+    example: 'Mock POST "**/api/convert/**" 200 fixtures/convert.json',
+  },
+  MockHar: {
+    syntax: "MockHar <file.har>",
+    summary: "Replay recorded responses from a HAR file relative to the tape. Unmatched requests fall through to the network.",
+    example: "MockHar fixtures/session.har",
+  },
   Variant: {
     syntax: "Variant <name=a,b> [name=a,b...]",
     summary: "Render every combination. theme accepts light and dark. locale is a BCP 47 tag. Each Goto receives rt.<name> query parameters.",
@@ -138,7 +153,7 @@ const SETTING_DOCS = {
   Fps: {
     values: "1–60",
     default: String(DEFAULTS.fps),
-    summary: "Frames per second of the composited output.",
+    summary: "Frames per second of the composited output, up to 60. GIF output stays capped at 15 fps.",
     example: "Set Fps 12",
   },
   Theme: {
@@ -225,6 +240,48 @@ const SETTING_DOCS = {
     summary: "Draw the small rolltape mark.",
     example: "Set Watermark true",
   },
+  Quality: {
+    values: "draft | standard | high",
+    default: DEFAULTS.quality,
+    summary: "Encoder quality: H.264 CRF 26/20/17, VP9/AV1 CRF 40/34/28.",
+    example: "Set Quality high",
+  },
+  WebmCodec: {
+    values: "vp9 | av1",
+    default: DEFAULTS.webmCodec,
+    summary: "WebM video codec. av1 (libaom) is smaller but much slower to encode.",
+    example: "Set WebmCodec vp9",
+  },
+  WebpQuality: {
+    values: "0–100",
+    default: String(DEFAULTS.webpQuality),
+    summary: "Animated WebP quality.",
+    example: "Set WebpQuality 78",
+  },
+  MaxSize: {
+    values: "50KB–50MB",
+    default: "4MB",
+    summary: "Alias of MaxGifSize: the GIF size budget. The encoder drops palette colours (256/128/64) before lowering fps and width.",
+    example: "Set MaxSize 4MB",
+  },
+  Aspect: {
+    values: "native | 16:9 | 1:1 | 9:16 | 4:3",
+    default: DEFAULTS.aspect,
+    summary: "Primary canvas: native is viewport plus padding; presets are 1920x1080, 1080x1080, 1080x1920, 1440x1080 with the window fitted on the backdrop.",
+    example: "Set Aspect 16:9",
+  },
+  Aspects: {
+    values: "comma list of 16:9, 1:1, 9:16, 4:3",
+    default: "none",
+    summary: "Also write each visual output at these aspect canvases, suffixed -16x9, -1x1, -9x16, -4x3.",
+    example: "Set Aspects 16:9,1:1,9:16",
+  },
+  Font: {
+    values: "font file path or installed family",
+    default: "built-in stack",
+    summary: "Caption, title, key badge, and watermark font. A file path is relative to the tape; script fallbacks stay after it. Composite-only: changing it reuses the capture cache.",
+    example: "Set Font fonts/Display.ttf",
+  },
 } satisfies Record<(typeof SET_KEYS)[number], Omit<SettingDoc, "key">>;
 
 const EXAMPLE = `Output demo.gif demo.mp4 demo.png
@@ -262,6 +319,8 @@ export function listDirectives(): DirectiveCatalog {
       "Sleep, Caption, Zoom, Highlight duration, Background, Padding, WindowFrame, and Cursor are applied in the composite. Changing them does not require a new browser recording when the capture cache is warm. Scale, Drag, and Highlight targets are part of the capture.",
       "Set Scale 2 (the default) captures at retina density; Set Scale 1 restores CSS-pixel output.",
       "A tape must contain a Goto and should stay under 120 seconds.",
+      "Upload, Mock fixtures, MockHar, and a Set Font file resolve relative to the tape file. Their contents are part of the capture cache key (Font is not: it is composite-only).",
+      "Mock fixtures must not contain real tokens or secrets; rolltape never logs request headers.",
     ],
     example: EXAMPLE,
   };

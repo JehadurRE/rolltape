@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>DocConvert</title>
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; }
+      main { padding: 48px; max-width: 720px; }
+      h1 { font-size: 40px; margin: 0 0 12px; }
+      p { color: #cbd5e1; font-size: 18px; line-height: 1.5; }
+      label.pick {
+        display: inline-block; margin-top: 20px; padding: 14px 22px; border-radius: 12px;
+        background: #7c3aed; color: white; font-size: 17px; font-weight: 600; cursor: pointer;
+      }
+      /* The real input is hidden; the label is the visible button. */
+      #file-input { display: none; }
+      #status { margin-top: 28px; padding: 18px 20px; border-radius: 12px; background: #1e293b; font-size: 18px; }
+      #status.ready { background: #14532d; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>DocConvert</h1>
+      <p>Drop in a document and get clean Unicode text back. The file picker is a hidden input behind a styled button — exactly what <code>Upload</code> is for.</p>
+      <label class="pick" for="file-input">Choose a document</label>
+      <input id="file-input" type="file" accept=".docx,.txt" />
+      <div id="status">No file yet</div>
+    </main>
+    <script>
+      const input = document.getElementById("file-input");
+      const status = document.getElementById("status");
+      input.addEventListener("change", () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        status.textContent = "Ready to convert: " + file.name + " (" + file.size + " bytes)";
+        status.classList.add("ready");
+      });
+    </script>
+  </body>
+</html>

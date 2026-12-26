@@ -21,6 +21,8 @@ export interface RenderOptions {
   serve?: string;
   outDir?: string;
   format?: string;
+  /** CLI --max-size: overrides Set MaxSize / Set MaxGifSize for GIFs. */
+  maxSize?: number;
   noCache?: boolean;
   variant?: string[];
   verbose?: boolean;
@@ -141,6 +143,13 @@ async function renderResolved(
         social: item.config.social,
         log: options.verbose ? options.log : undefined,
       });
+      const encodeOptions = {
+        maxGifSize: options.maxSize ?? item.config.maxGifSize,
+        quality: item.config.quality,
+        webmCodec: item.config.webmCodec,
+        webpQuality: item.config.webpQuality,
+        captions: recorded.timeline.captions,
+      };
       const encoded = await encodeOutputs({
         framesDir: composite.framesDir,
         frameCount: composite.frameCount,
@@ -148,8 +157,8 @@ async function renderResolved(
         width: composite.width,
         height: composite.height,
         outputs: item.config.outputs,
-        maxGifSize: item.config.maxGifSize,
         posterIndex: composite.posterIndex,
+        ...encodeOptions,
       });
       const meta: FrameMeta = {
         variant: item.label,
@@ -171,8 +180,8 @@ async function renderResolved(
           width: social.width,
           height: social.height,
           outputs: [{ file: socialFile, format: "mp4" }],
-          maxGifSize: item.config.maxGifSize,
           posterIndex: social.posterIndex,
+          ...encodeOptions,
         });
         outputs.push(
           ...socialEncoded.map((file) =>
@@ -182,6 +191,45 @@ async function renderResolved(
               fps: social.fps,
               width: social.width,
               height: social.height,
+              durationMs: recorded.timeline.durationMs,
+            }),
+          ),
+        );
+      }
+
+      for (const extra of composite.aspects ?? []) {
+        const suffix = extra.aspect.replace(":", "x");
+        const visual = item.config.outputs.filter(
+          (output) => output.format !== "srt" && output.format !== "vtt",
+        );
+        const extraOutputs = visual.map((output) => {
+          let file = insertSuffix(output.file, suffix);
+          // Set Social already owns <stem>-9x16.mp4 at 720x1280; the
+          // 1080x1920 aspect extra must not overwrite it.
+          if (item.config.social && extra.aspect === "9:16" && output.format === "mp4") {
+            file = insertSuffix(output.file, "9x16-1080x1920");
+          }
+          return { file, format: output.format };
+        });
+        if (extraOutputs.length === 0) continue;
+        const extraEncoded = await encodeOutputs({
+          framesDir: extra.result.framesDir,
+          frameCount: extra.result.frameCount,
+          fps: extra.result.fps,
+          width: extra.result.width,
+          height: extra.result.height,
+          outputs: extraOutputs,
+          posterIndex: extra.result.posterIndex,
+          ...encodeOptions,
+        });
+        outputs.push(
+          ...extraEncoded.map((file) =>
+            decorate(file, {
+              variant: item.label,
+              frames: extra.result.frameCount,
+              fps: extra.result.fps,
+              width: extra.result.width,
+              height: extra.result.height,
               durationMs: recorded.timeline.durationMs,
             }),
           ),

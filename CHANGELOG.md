@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Production format pipeline. MP4 is H.264 High profile, `yuv420p`, `+faststart`; `Set Quality draft|standard|high` maps H.264 CRF 26/20/17 and VP9/AV1 CRF 40/34/28 (`standard` is the previous behaviour). `Set WebmCodec vp9|av1` picks the WebM codec (AV1 via the bundled libaom; smaller, much slower). New `.apng` output (loops forever), `Set WebpQuality 0-100` (default 78) for animated WebP, and `.srt`/`.vtt` caption sidecars with the burned-in timing — overlapping cues end when the next caption starts, variant suffixes apply. `--format` accepts `apng,srt,vtt` too.
+- Aspect presets: `Set Aspect native|16:9|1:1|9:16|4:3` renders the primary canvas at exactly 1920×1080, 1080×1080, 1080×1920, or 1440×1080 with the window fitted on the backdrop (9:16 keeps the social placement bias toward the active zoom target). `Set Aspects 16:9,1:1,9:16` also writes each visual output at those canvases, suffixed `-16x9` and so on. `Set Social true` still writes its 720×1280 `-9x16.mp4`.
+- `Upload <target> <file> [file...]` sets files on an `<input type="file">`, hidden inputs included. Paths resolve relative to the tape, must exist (positioned error otherwise), and their contents are part of the capture cache key.
+- `Mock <METHOD|*> <urlPattern> <status> [json|fixture] [delay=<duration>]` stubs a network route deterministically, and `MockHar <file.har>` replays a HAR file. Mocks declared before the first `Goto` are installed before navigation; later mocks apply from that point. Fixture contents bust the capture cache. Fixtures must not contain real tokens; request headers are never logged.
+- `Set Font <path|family>` puts a font file (relative to the tape) or installed family first for captions, window title, key badges, and the watermark, keeping the script fallbacks after it. Composite-only: changing it reuses the capture cache. A missing font file is a positioned error.
+- `Set MaxSize` alias of `MaxGifSize`, plus a CLI `--max-size` override. The GIF ladder now tries palette colours 256, then 128, then 64 before lowering fps and width. `Set Fps 60` is documented; GIFs stay capped at 15 fps.
+- Examples: `examples/upload/`, `examples/mock/`, `examples/formats/`.
+
+### Changed
+
+- Capture cache version 2: the fingerprint now includes `Upload`/`Mock`/`MockHar` file contents, so old caches are ignored once and re-recorded.
+
 ## 0.3.1
 
 ### Fixed

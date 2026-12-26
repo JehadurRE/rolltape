@@ -1,23 +1,29 @@
 import type {
   Action,
+  AspectName,
+  AspectPreset,
   CaptionStyleName,
   ColorSchemeName,
   CursorStyle,
   OutputFormat,
   OutputSpec,
+  QualityName,
   SetStatement,
   Statement,
   TapeConfig,
   TapeDocument,
   ThemeName,
   VariantAxis,
+  WebmCodecName,
   WindowFrameName,
 } from "./ast.js";
 import { DEFAULTS, MAX_ACTION_MS, MAX_TAPE_MS } from "./ast.js";
 import { TapeError, TapeValidationError } from "./errors.js";
 import { parseBoolean, parseBytes, parseNumber } from "./units.js";
 
-const FORMATS = new Set<OutputFormat>(["mp4", "webm", "gif", "webp", "png"]);
+const FORMATS = new Set<OutputFormat>(["mp4", "webm", "gif", "webp", "png", "apng", "srt", "vtt"]);
+
+export const OUTPUT_FORMATS: readonly OutputFormat[] = ["mp4", "webm", "gif", "webp", "png", "apng", "srt", "vtt"];
 
 const NAMED_COLORS = new Set([
   "black",
@@ -68,6 +74,13 @@ export function validateTape(doc: TapeDocument): TapeConfig {
   let captionStyle: CaptionStyleName = DEFAULTS.captionStyle;
   let social = DEFAULTS.social;
   let watermark = DEFAULTS.watermark;
+  let quality: QualityName = DEFAULTS.quality;
+  let webmCodec: WebmCodecName = DEFAULTS.webmCodec;
+  let webpQuality = DEFAULTS.webpQuality;
+  let aspect: AspectName = DEFAULTS.aspect;
+  let aspects: AspectPreset[] = [];
+  let font: string | undefined;
+  let fontLoc: { line: number; column: number } | undefined;
   const outputs: OutputSpec[] = [];
   const actions: Action[] = [];
   const masks: string[] = [];
@@ -88,7 +101,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             const format = formatFromFile(name);
             if (!format) {
               issue(
-                `unsupported output '${name}'. Use .mp4, .webm, .gif, .webp, or .png.`,
+                `unsupported output '${name}'. Use .mp4, .webm, .gif, .webp, .png, .apng, .srt, or .vtt.`,
                 statement.loc.line,
                 statement.loc.column,
               );
@@ -153,6 +166,25 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             },
             setWatermark: (value) => {
               watermark = value;
+            },
+            setQuality: (value) => {
+              quality = value;
+            },
+            setWebmCodec: (value) => {
+              webmCodec = value;
+            },
+            setWebpQuality: (value) => {
+              webpQuality = value;
+            },
+            setAspect: (value) => {
+              aspect = value;
+            },
+            setAspects: (value) => {
+              aspects = value;
+            },
+            setFont: (value, loc) => {
+              font = value;
+              fontLoc = loc;
             },
           });
           break;
@@ -278,6 +310,61 @@ export function validateTape(doc: TapeDocument): TapeConfig {
               : { kind: "screenshot", loc: statement.loc },
           );
           break;
+        case "upload":
+          if (!statement.target.trim()) {
+            issue("Upload needs a target selector.", statement.loc.line, statement.loc.column);
+          }
+          if (statement.files.length === 0) {
+            issue("Upload needs at least one file.", statement.loc.line, statement.loc.column);
+          }
+          actions.push({
+            kind: "upload",
+            target: statement.target,
+            files: [...statement.files],
+            loc: statement.loc,
+          });
+          break;
+        case "mock": {
+          if (statement.status < 100 || statement.status > 599) {
+            issue(
+              `Mock status must be between 100 and 599. Got ${statement.status}.`,
+              statement.loc.line,
+              statement.loc.column,
+            );
+          }
+          const delayMs = statement.delayMs ?? 0;
+          if (delayMs < 0 || delayMs > MAX_ACTION_MS) {
+            issue("Mock delay must be between 0ms and 30s.", statement.loc.line, statement.loc.column);
+          }
+          if (statement.body?.kind === "inline") {
+            try {
+              JSON.parse(statement.body.json);
+            } catch {
+              issue(
+                "Mock inline body must be valid JSON. Quote it and escape inner quotes, or point at a fixture file.",
+                statement.loc.line,
+                statement.loc.column,
+              );
+            }
+          }
+          const action: Action = {
+            kind: "mock",
+            method: statement.method,
+            pattern: statement.pattern,
+            status: statement.status,
+            delayMs,
+            loc: statement.loc,
+          };
+          if (statement.body) actions.push({ ...action, body: statement.body });
+          else actions.push(action);
+          break;
+        }
+        case "mockHar":
+          if (!statement.file.trim()) {
+            issue("MockHar needs a HAR file path.", statement.loc.line, statement.loc.column);
+          }
+          actions.push({ kind: "mockHar", file: statement.file, loc: statement.loc });
+          break;
         case "variant":
           for (const dimension of statement.dimensions) {
             const name = dimension.name.toLowerCase();
@@ -345,11 +432,20 @@ export function validateTape(doc: TapeDocument): TapeConfig {
     captionStyle,
     social,
     watermark,
+    quality,
+    webmCodec,
+    webpQuality,
+    aspect,
+    aspects,
     outputs,
     actions,
     masks,
     variants,
   };
+  if (font !== undefined) {
+    config.font = font;
+    if (fontLoc) config.fontLoc = fontLoc;
+  }
   if (background !== undefined) config.background = background;
   if (colorScheme !== undefined) config.colorScheme = colorScheme;
   return config;
@@ -376,6 +472,12 @@ function applySet(
     setCaptionStyle: (value: CaptionStyleName) => void;
     setSocial: (value: boolean) => void;
     setWatermark: (value: boolean) => void;
+    setQuality: (value: QualityName) => void;
+    setWebmCodec: (value: WebmCodecName) => void;
+    setWebpQuality: (value: number) => void;
+    setAspect: (value: AspectName) => void;
+    setAspects: (value: AspectPreset[]) => void;
+    setFont: (value: string, loc: { line: number; column: number }) => void;
   },
 ): void {
   const { key, value, loc } = statement;
@@ -493,6 +595,64 @@ function applySet(
       const flag = parseBoolean(value);
       if (flag === null) bad("Watermark must be true or false.");
       else sinks.setWatermark(flag);
+      break;
+    }
+    case "Quality": {
+      const quality = value.trim().toLowerCase();
+      if (quality !== "draft" && quality !== "standard" && quality !== "high") {
+        bad("Quality must be draft, standard, or high.");
+      } else sinks.setQuality(quality);
+      break;
+    }
+    case "WebmCodec": {
+      const codec = value.trim().toLowerCase();
+      if (codec !== "vp9" && codec !== "av1") bad("WebmCodec must be vp9 or av1.");
+      else sinks.setWebmCodec(codec);
+      break;
+    }
+    case "WebpQuality": {
+      const n = requireInt(value, 0, 100, "WebpQuality", bad);
+      if (n !== null) sinks.setWebpQuality(n);
+      break;
+    }
+    case "MaxSize": {
+      const bytes = parseBytes(value);
+      if (bytes === null || bytes < 50_000 || bytes > 50 * 1024 * 1024) {
+        bad("MaxSize must look like 5MB and be between 50KB and 50MB.");
+      } else sinks.setMaxGifSize(bytes);
+      break;
+    }
+    case "Aspect": {
+      const aspect = parseAspect(value);
+      if (!aspect) bad("Aspect must be native, 16:9, 1:1, 9:16, or 4:3.");
+      else sinks.setAspect(aspect);
+      break;
+    }
+    case "Aspects": {
+      const parts = value
+        .split(/[\s,]+/)
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+      if (parts.length === 0) {
+        bad("Aspects needs at least one preset, for example Set Aspects 16:9,1:1,9:16.");
+        break;
+      }
+      const presets: AspectPreset[] = [];
+      let valid = true;
+      for (const part of parts) {
+        const aspect = parseAspect(part);
+        if (!aspect || aspect === "native") {
+          bad(`Aspects entry '${part}' must be 16:9, 1:1, 9:16, or 4:3 (the primary canvas is Set Aspect).`);
+          valid = false;
+        } else if (!presets.includes(aspect)) presets.push(aspect);
+      }
+      if (valid) sinks.setAspects(presets);
+      break;
+    }
+    case "Font": {
+      const font = unquote(value.trim());
+      if (!font) bad("Font needs a font file path or an installed family name.");
+      else sinks.setFont(font, loc);
       break;
     }
     default:
@@ -617,6 +777,9 @@ export function estimateDuration(actions: Action[]): number {
       case "screenshot":
         total += 40;
         break;
+      case "upload":
+        total += 600;
+        break;
       default:
         break;
     }
@@ -628,4 +791,53 @@ export function effectiveColorScheme(config: TapeConfig): ColorSchemeName {
   if (config.colorSchemeExplicit && config.colorScheme) return config.colorScheme;
   if (config.theme === "light" || config.theme === "dark") return config.theme;
   return "dark";
+}
+
+export function parseAspect(raw: string): AspectName | null {
+  const text = raw.trim().toLowerCase().replace(/x/g, ":");
+  if (text === "native" || text === "16:9" || text === "1:1" || text === "9:16" || text === "4:3") return text;
+  return null;
+}
+
+function unquote(value: string): string {
+  const quote = value[0];
+  if ((quote === '"' || quote === "'") && value.endsWith(quote) && value.length >= 2) {
+    return value.slice(1, -1).replace(/\\(.)/g, "$1");
+  }
+  return value;
+}
+
+/** True when a Set Font value names a file rather than an installed family. */
+export function isFontFile(value: string): boolean {
+  return /\.(ttf|otf|woff2?|ttc)$/i.test(value.trim()) || value.includes("/") || value.includes("\\");
+}
+
+export interface TapeFileRef {
+  /** Path as written in the tape, relative to the tape file. */
+  file: string;
+  kind: "upload" | "mock" | "mockHar" | "font";
+  loc: { line: number; column: number };
+}
+
+/**
+ * Files a tape reads from disk (Upload targets, Mock fixtures, HAR files,
+ * a Set Font file). Callers resolve them against the tape's directory and
+ * report missing ones at the returned position. Inline Mock JSON and
+ * installed font families are not file references.
+ */
+export function tapeFileRefs(config: TapeConfig): TapeFileRef[] {
+  const refs: TapeFileRef[] = [];
+  for (const action of config.actions) {
+    if (action.kind === "upload") {
+      for (const file of action.files) refs.push({ file, kind: "upload", loc: action.loc });
+    } else if (action.kind === "mock" && action.body?.kind === "file") {
+      refs.push({ file: action.body.file, kind: "mock", loc: action.loc });
+    } else if (action.kind === "mockHar") {
+      refs.push({ file: action.file, kind: "mockHar", loc: action.loc });
+    }
+  }
+  if (config.font && isFontFile(config.font)) {
+    refs.push({ file: config.font, kind: "font", loc: config.fontLoc ?? { line: 1, column: 1 } });
+  }
+  return refs;
 }

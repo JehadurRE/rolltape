@@ -23,6 +23,7 @@ export function expectedStateCount(actions: readonly Action[]): number {
       case "scroll":
       case "drag":
       case "screenshot":
+      case "upload":
         count += 1;
         break;
       case "wait":
@@ -204,6 +205,16 @@ export function simulateTimeline(options: {
       case "screenshot":
         timeline.posterTimes.push(t);
         take();
+        break;
+      case "upload":
+        // The file input is usually hidden, so there is no box to glide
+        // to: hold on the state after the files land.
+        take();
+        t += TIMING.uploadHold;
+        break;
+      case "mock":
+      case "mockHar":
+        // Network stubbing captures no state and takes no virtual time.
         break;
       default:
         break;
