@@ -59,17 +59,6 @@ You need Node 20 or newer and a Chrome or Chromium binary. Playwright's Chromium
 
 `npx rolltape` installs this package on its own. The published build inlines the tape parser, recorder, compositor, and encoder. `playwright`, `@napi-rs/canvas`, and `ffmpeg-static` stay external dependencies.
 
-## Used by
-
-rolltape is dogfooded on its author's own projects first — their README demos are rendered from `.tape` files in those repos:
-
-- [banglafix](https://github.com/JehadurRE/banglafix)
-- [Bijoy2Unicode](https://github.com/JehadurRE/Bijoy2Unicode)
-- [syloti-nagri-bangla-translator](https://github.com/JehadurRE/syloti-nagri-bangla-translator)
-- [relaywire](https://github.com/JehadurRE/relaywire)
-
-Using rolltape in your project? Open a pull request adding it here, ideally with the tape that renders your demo.
-
 ## Before and after
 
 The same Vellum screen, after the name is typed. The left image is the raw Playwright viewport. The right image is the rolltape frame: gradient backdrop, macOS window chrome, cursor, zoom, and caption.

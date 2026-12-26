@@ -159,7 +159,12 @@ export async function runAction(options: {
   }
 
   let commit: CommitResult | undefined;
-  if (config.commit) {
+  if (config.commit && failures.length > 0) {
+    // A failed tape may have left no rendered file (readFile would throw and
+    // skip the whole commit) or a stale render from an earlier run in
+    // out-dir. Never commit a partial or stale set of renders.
+    log(`skipping commit of renders: ${failures.length} tape failure(s) must be fixed first`);
+  } else if (config.commit) {
     try {
       commit = await commitRenders({
         workspace: config.workspace,

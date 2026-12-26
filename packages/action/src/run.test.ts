@@ -74,4 +74,30 @@ describe("action run", () => {
     expect(manifest.outputs[0]).toMatchObject({ file: "demo.png", frames: 8, durationMs: 1500, diff: { status: "changed", method: "pixels" } });
     expect(manifest.outputs[0]?.sha256).toMatch(/^[a-f0-9]{64}$/);
   });
+
+  it("skips committing renders when a tape failed, so no stale render is committed", async () => {
+    const workspace = await mkdtemp(path.join(tmpdir(), "rolltape-run-"));
+    const tape = path.join(workspace, "demo.tape");
+    await writeFile(tape, "Output demo.png\nGoto http://127.0.0.1:9\n");
+    const config = parseActionInputs({ "out-dir": "out", commit: "true", comment: "false", upload: "false" }, workspace);
+    const gitCalls: string[][] = [];
+    const logs: string[] = [];
+    const result = await runAction({
+      config,
+      tapes: [tape],
+      render: async () => {
+        throw new Error("render exploded");
+      },
+      commitContext: { eventName: "push", ref: "refs/heads/main", actor: "someone" },
+      git: async (args) => {
+        gitCalls.push(args);
+        return "";
+      },
+      log: (message) => logs.push(message),
+    });
+    expect(result.failures).toHaveLength(1);
+    expect(result.commit).toBeUndefined();
+    expect(gitCalls).toEqual([]);
+    expect(logs.some((line) => line.includes("skipping commit of renders"))).toBe(true);
+  });
 });
