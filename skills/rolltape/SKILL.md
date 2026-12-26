@@ -30,6 +30,7 @@ Set Fps 12
 Set Theme dark
 Set WindowFrame macos
 Set Cursor smooth
+Set Scale 2
 
 Goto http://localhost:3000
 Wait "Welcome"
@@ -44,6 +45,8 @@ Sleep 800ms
 - `Variant theme=light,dark locale=en,bn` renders every combination. Each `Goto` receives `rt.theme` and `rt.locale`, and output names gain a suffix such as `demo-dark-bn.gif`.
 - `Mask "[data-private]"` redacts extra elements. Passwords, emails, and common API-key shapes are already masked.
 - Keep the tape under two minutes. Do not invent commands. If a line is rejected, the message names the legal value.
+- `Set Scale 1|2|3` is capture density (default `2`, retina). `Highlight "#chart" 1.6s` spotlights a target. `Drag "#card" "#done" 900ms` presses, moves, and releases between two targets in the same viewport.
+- While iterating, `rolltape demo.tape --watch` re-renders on every tape edit and previews the latest output locally.
 
 ## Variants
 

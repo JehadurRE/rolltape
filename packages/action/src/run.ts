@@ -4,6 +4,7 @@ import { formatTapeIssues, TapeError, TapeValidationError, formatTapeError } fro
 import { gitShow, readBaselineFile, repoRelative, type BaselineHit } from "./baseline.js";
 import { formatPullRequestComment, githubRawUrl, type DemoRow } from "./comment.js";
 import { compareBuffers, sha256 } from "./diff.js";
+import { commitRenders, type CommitContext, type CommitResult, type GitRunner } from "./commit.js";
 import type { ActionConfig } from "./inputs.js";
 import { planTapeOutputs } from "./plan.js";
 
@@ -25,6 +26,7 @@ export interface ActionRunResult {
   manifestPath: string;
   failures: string[];
   rows: DemoRow[];
+  commit?: CommitResult;
 }
 
 export interface RepoContext {
@@ -43,6 +45,8 @@ export async function runAction(options: {
   upload?: (directory: string) => Promise<string | undefined>;
   upsertComment?: (body: string) => Promise<"created" | "updated" | "skipped">;
   repo?: RepoContext;
+  commitContext?: CommitContext;
+  git?: GitRunner;
   log?: (message: string) => void;
 }): Promise<ActionRunResult> {
   const { config } = options;
@@ -50,6 +54,7 @@ export async function runAction(options: {
   const failures: string[] = [];
   const rows: DemoRow[] = [];
   const manifestOutputs: ManifestOutput[] = [];
+  const commitCandidates: Array<{ rendered: string; declared: string }> = [];
   await mkdir(config.outDir, { recursive: true });
 
   const readBaseline =
@@ -77,6 +82,7 @@ export async function runAction(options: {
     const labels = new Map<string, string>();
     for (const item of planned) {
       const rendered = path.resolve(item.rendered);
+      commitCandidates.push({ rendered, declared: path.resolve(item.declared) });
       const relative = repoRelative(config.workspace, item.declared);
       labels.set(rendered, relative ?? path.basename(item.declared));
       const hit = await readBaseline(item.declared);
@@ -152,6 +158,28 @@ export async function runAction(options: {
     }
   }
 
+  let commit: CommitResult | undefined;
+  if (config.commit && failures.length > 0) {
+    // A failed tape may have left no rendered file (readFile would throw and
+    // skip the whole commit) or a stale render from an earlier run in
+    // out-dir. Never commit a partial or stale set of renders.
+    log(`skipping commit of renders: ${failures.length} tape failure(s) must be fixed first`);
+  } else if (config.commit) {
+    try {
+      commit = await commitRenders({
+        workspace: config.workspace,
+        enabled: true,
+        message: config.commitMessage,
+        context: options.commitContext ?? {},
+        candidates: commitCandidates,
+        git: options.git,
+        log,
+      });
+    } catch (error) {
+      failures.push(`commit renders: ${messageOf(error)}`);
+    }
+  }
+
   const manifest = {
     version: 1 as const,
     sha: options.repo?.sha,
@@ -159,6 +187,7 @@ export async function runAction(options: {
     tapes: options.tapes.map((tape) => repoRelative(config.workspace, tape) ?? tape),
     failures,
     outputs: manifestOutputs,
+    ...(commit ? { commit } : {}),
   };
   const manifestPath = path.join(config.outDir, "rolltape-manifest.json");
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -191,7 +220,7 @@ export async function runAction(options: {
     }
   }
 
-  return { comment, manifestPath, failures, rows };
+  return { comment, manifestPath, failures, rows, ...(commit ? { commit } : {}) };
 }
 
 interface ManifestOutput {

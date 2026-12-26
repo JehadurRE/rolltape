@@ -13,6 +13,8 @@ export const COMMANDS = [
   "Wait",
   "Sleep",
   "Zoom",
+  "Highlight",
+  "Drag",
   "Caption",
   "Mask",
   "Screenshot",
@@ -32,6 +34,7 @@ export const SET_KEYS = [
   "Cursor",
   "AutoZoom",
   "ZoomScale",
+  "Scale",
   "Locale",
   "ColorScheme",
   "MaxGifSize",
@@ -111,6 +114,19 @@ export interface ZoomStatement extends Located {
   durationMs: number;
 }
 
+export interface HighlightStatement extends Located {
+  type: "highlight";
+  target: string;
+  durationMs: number;
+}
+
+export interface DragStatement extends Located {
+  type: "drag";
+  from: string;
+  to: string;
+  durationMs: number;
+}
+
 export interface CaptionStatement extends Located {
   type: "caption";
   text: string;
@@ -149,6 +165,8 @@ export type Statement =
   | WaitStatement
   | SleepStatement
   | ZoomStatement
+  | HighlightStatement
+  | DragStatement
   | CaptionStatement
   | MaskStatement
   | ScreenshotStatement
@@ -190,6 +208,8 @@ export type Action =
   | { kind: "wait"; target?: string; text?: string; timeoutMs: number; loc: SourceSpan }
   | { kind: "sleep"; ms: number; loc: SourceSpan }
   | { kind: "zoom"; target: string; scale: number; durationMs: number; loc: SourceSpan }
+  | { kind: "highlight"; target: string; durationMs: number; loc: SourceSpan }
+  | { kind: "drag"; from: string; to: string; durationMs: number; loc: SourceSpan }
   | { kind: "caption"; text: string; durationMs: number; loc: SourceSpan }
   | { kind: "screenshot"; path?: string; loc: SourceSpan };
 
@@ -212,6 +232,8 @@ export interface TapeConfig {
   cursor: CursorStyle;
   autoZoom: boolean;
   zoomScale: number;
+  /** Capture density: 1, 2, or 3. Default 2 (retina). */
+  scale: number;
   locale: string;
   colorScheme?: ColorSchemeName;
   colorSchemeExplicit: boolean;
@@ -265,6 +287,19 @@ export interface ZoomMark {
   y: number;
 }
 
+export interface HighlightMark {
+  t: number;
+  durationMs: number;
+  box: BBox;
+}
+
+export interface DragMark {
+  t: number;
+  durationMs: number;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+}
+
 export interface KeyMark {
   t: number;
   combo: string;
@@ -287,6 +322,10 @@ export interface RecordingTimeline {
   clicks: ClickMark[];
   captions: CaptionMark[];
   zooms: ZoomMark[];
+  highlights: HighlightMark[];
+  drags: DragMark[];
+  /** Capture density the frames were recorded at (deviceScaleFactor). */
+  scale: number;
   keys: KeyMark[];
   posterTimes: number[];
   locale: string;
@@ -303,6 +342,7 @@ export const DEFAULTS = {
   cursor: "smooth" as CursorStyle,
   autoZoom: true,
   zoomScale: 1.5,
+  scale: 2,
   locale: "en-US",
   maxGifSize: 4 * 1024 * 1024,
   captionStyle: "lower-third" as CaptionStyleName,
@@ -311,6 +351,8 @@ export const DEFAULTS = {
   typeDelayMs: 30,
   captionDurationMs: 2000,
   zoomDurationMs: 1000,
+  highlightDurationMs: 1600,
+  dragDurationMs: 900,
 };
 
 export const MAX_ACTION_MS = 30_000;

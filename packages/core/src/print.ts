@@ -40,6 +40,10 @@ export function printStatement(statement: Statement): string {
       return `Sleep ${formatDuration(statement.ms)}`;
     case "zoom":
       return `Zoom ${quoteTape(statement.target)} ${statement.scale} ${formatDuration(statement.durationMs)}`;
+    case "highlight":
+      return `Highlight ${quoteTape(statement.target)} ${formatDuration(statement.durationMs)}`;
+    case "drag":
+      return `Drag ${quoteTape(statement.from)} ${quoteTape(statement.to)} ${formatDuration(statement.durationMs)}`;
     case "caption":
       return `Caption ${quoteTape(statement.text)} ${formatDuration(statement.durationMs)}`;
     case "mask":

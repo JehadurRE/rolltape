@@ -9,6 +9,7 @@ Set WindowFrame macos
 Set Cursor smooth
 Set AutoZoom false
 Set ZoomScale 1.16
+Set Scale 2
 Set CaptionStyle lower-third
 Set MaxGifSize 2.4MB
 Set Watermark true
@@ -20,5 +21,6 @@ Hover "#new-project"
 Click "#new-project"
 Type "#project-name" "Solstice" 46ms
 Sleep 280ms
+Highlight "#chart" 1s
 Zoom "#stage" 1.16 1s
 Caption "The chart follows the name" 2.15s

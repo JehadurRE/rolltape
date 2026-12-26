@@ -41,6 +41,14 @@ inputs:
     description: Directory of previous renders to diff against. Empty compares each output with the same path on the pull request base branch.
     required: false
     default: ""
+  commit:
+    description: "Opt in to committing changed renders back to their declared Output paths. Only runs on push to main, release, or release/*; never force-pushes. Needs contents: write."
+    required: false
+    default: "false"
+  commit-message:
+    description: Message for the render commit. Keep [skip ci] so the commit does not retrigger the workflow.
+    required: false
+    default: "chore: update rolltape renders [skip ci]"
   install:
     description: Install and build rolltape from this action before rendering. Set false when the job already did that.
     required: false
@@ -84,4 +92,6 @@ runs:
         INPUT_ARTIFACT-NAME: ${{ inputs.artifact-name }}
         INPUT_THRESHOLD: ${{ inputs.threshold }}
         INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_COMMIT: ${{ inputs.commit }}
+        INPUT_COMMIT-MESSAGE: ${{ inputs.commit-message }}
       run: node "${{ github.action_path }}/packages/action/dist/index.js"

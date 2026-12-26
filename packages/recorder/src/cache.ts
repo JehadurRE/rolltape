@@ -11,6 +11,7 @@ export interface CaptureManifest {
   hash: string;
   width: number;
   height: number;
+  scale?: number;
   title: string;
   url: string;
   boxes: Record<string, BBox>;
@@ -22,6 +23,7 @@ export function captureFingerprint(config: TapeConfig): unknown {
     v: CACHE_VERSION,
     width: config.width,
     height: config.height,
+    scale: config.scale,
     locale: config.locale,
     colorScheme: config.colorScheme ?? effectiveColorScheme(config),
     masks: config.masks,
@@ -51,6 +53,10 @@ export function captureFingerprint(config: TapeConfig): unknown {
           return [{ kind: "wait", target: action.target ?? null, text: action.text ?? null }];
         case "zoom":
           return [{ kind: "zoom", target: action.target }];
+        case "highlight":
+          return [{ kind: "highlight", target: action.target }];
+        case "drag":
+          return [{ kind: "drag", from: action.from, to: action.to }];
         default:
           return [];
       }

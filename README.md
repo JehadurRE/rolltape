@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/hero-demo.gif" alt="rolltape hero: cursor glides to New release, a click ripple, the name Solstice is typed, then a modest zoom and the caption The chart follows the name" width="820" />
+  <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/hero-demo.gif" alt="rolltape hero: cursor glides to New release, a click ripple, the name Solstice is typed, the chart is highlighted, then a modest zoom and the caption The chart follows the name" width="820" />
 </p>
 
 <p align="center">
@@ -31,17 +31,19 @@ Set Padding 48
 Set WindowFrame macos
 Set Cursor smooth
 Set AutoZoom false
+Set Scale 2
 Set Background linear-gradient(145deg, #070b16 0%, #16132b 46%, #2a1030 100%)
 
 Goto http://127.0.0.1:4173
 Hover "#new-project"
 Click "#new-project"
 Type "#project-name" "Solstice" 46ms
+Highlight "#chart" 1s
 Zoom "#stage" 1.16 1s
 Caption "The chart follows the name" 2.15s
 ```
 
-The real cursor is never recorded. Timing lives on a virtual clock, so a new background, caption, or zoom re-composites from cached frames.
+The real cursor is never recorded. Timing lives on a virtual clock, so a new background, caption, highlight, or zoom re-composites from cached frames. Capture is retina by default (`Set Scale 2`); `Set Scale 1` writes CSS-pixel output and `Set Scale 3` goes denser still.
 
 ## Quick start
 
@@ -114,7 +116,33 @@ jobs:
   <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/pr-comment-preview.png" alt="Pull request comment preview: a rolltape comment with a changed GIF, an added PNG, and a before column" width="720" />
 </p>
 
-The picture is a rolltape render of [`examples/showcase/comment.html`](examples/showcase/comment.html). The sizes and the 5.9s duration are the hero file. GIF rows report `bytes changed` because only PNG baselines are compared pixel by pixel. PNG baselines use pixelmatch. A ratio above `threshold` (default `0.001`, 0.1% of pixels) counts as a visual change. GIF, WebM, WebP, and MP4 baselines are compared by hash.
+The picture is a rolltape render of [`examples/showcase/comment.html`](examples/showcase/comment.html). The sizes and the 7.2s duration are the hero file. GIF rows report `bytes changed` because only PNG baselines are compared pixel by pixel. PNG baselines use pixelmatch. A ratio above `threshold` (default `0.001`, 0.1% of pixels) counts as a visual change. GIF, WebM, WebP, and MP4 baselines are compared by hash.
+
+### Committing renders back (opt-in)
+
+By default the action only uploads an artifact and comments. With `commit: true`, a **push to `main`, `release`, or `release/*`** also copies each changed render onto the path its tape declared in `Output` and commits exactly those files:
+
+```yaml
+name: Demos
+on:
+  push:
+    branches: [main, "release/**"]
+permissions:
+  contents: write
+jobs:
+  rolltape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: JehadurRE/rolltape@v0
+        with:
+          tapes: |
+            examples/showcase/hero.tape
+          serve: node examples/showcase/server.mjs
+          commit: true
+```
+
+This needs `contents: write` and a checkout that keeps its credentials (the `actions/checkout` default; do not set `persist-credentials: false`). Pull request runs never copy or commit, unchanged renders produce no commit, and the push is a plain `git push origin HEAD:<branch>` — never a force-push, so a branch that moved since checkout fails the step instead of being rewritten. The commit message defaults to `chore: update rolltape renders [skip ci]` so the render commit does not retrigger the workflow; override it with `commit-message`. The manifest gains a `commit` object (`eligible`, `branch`, `files`, `committed`, `sha`) when the input is on.
 
 The before column embeds the baseline when that file is a GIF, PNG, WebP, or JPEG. The after column is the diff, the size, and the duration. New files are in the artifact.
 
@@ -131,6 +159,8 @@ The before column embeds the baseline when that file is a GIF, PNG, WebP, or JPE
 | `artifact-name` | `rolltape` | Name of the uploaded artifact. |
 | `threshold` | `0.001` | Changed-pixel ratio, from 0 to 1, that counts as a visual change. |
 | `baseline` | empty | Directory of previous renders to diff against. Empty compares each output with the same path on the pull request's base branch. |
+| `commit` | `false` | Copy changed renders to their declared `Output` paths and commit them. Only on push to `main`, `release`, or `release/*`; never force-pushes. Needs `contents: write`. |
+| `commit-message` | `chore: update rolltape renders [skip ci]` | Message for the render commit. |
 | `install` | `true` | Install and build rolltape from this action before rendering. Set `false` when the job already did that. |
 
 ### Results
@@ -201,7 +231,7 @@ flowchart LR
 
 The recorder captures the page without a cursor. The compositor draws the backdrop, window chrome, cubic-bezier cursor, click ripples, zoom, captions, and the optional `made with rolltape` mark. The encoder writes the files.
 
-The cache key is the viewport, locale, color scheme, mask selectors, and the actions that change the page. `Caption`, `Sleep`, zoom amount, `Background`, `Padding`, `WindowFrame`, and `Cursor` are applied in the composite. Editing them does not require a new browser run when `.rolltape/cache` is warm.
+The cache key is the viewport, `Scale`, locale, color scheme, mask selectors, and the actions that change the page (including `Drag` endpoints and the `Highlight` target). `Caption`, `Sleep`, zoom amount, highlight duration, `Background`, `Padding`, `WindowFrame`, and `Cursor` are applied in the composite. Editing them does not require a new browser run when `.rolltape/cache` is warm.
 
 ## Tape reference
 
@@ -227,6 +257,8 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `Wait` | `Wait <target>`, `Wait "text"`, `Wait text="Ready"`, or `Wait 1s` | Wait until text or a selector is visible, or wait a duration. Timeout default is 15s, maximum 120s. |
 | `Sleep` | `Sleep <duration>` | Hold the last frame. Maximum 30s. |
 | `Zoom` | `Zoom <target> <scale> [duration]` | Move the camera onto a target. Scale is 1–4. Default duration is 1s. |
+| `Highlight` | `Highlight <target> [duration]` | Spotlight a target: cursor glides to it, the page dims around it, and a glowing outline holds. Default duration is 1.6s, maximum 30s. |
+| `Drag` | `Drag <from> <to> [duration]` | Press on one target, drag to another, release — sliders, sortable lists, pointer-based drags. Default duration is 900ms, range 100ms–30s. Both targets should share a viewport. |
 | `Caption` | `Caption <text> [duration]` | Draw a caption. Default duration is 2s. Maximum 30s. |
 | `Mask` | `Mask <selector>` | Redact a CSS selector, on top of the automatic masks. |
 | `Screenshot` | `Screenshot [file]` | Write a PNG of the current composited frame. The last `Screenshot` also chooses the poster used by an `Output` `.png`. With no `Screenshot`, the poster is the frame at 72% of the duration. |
@@ -251,6 +283,7 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `Cursor` | `smooth`, `none` | `smooth` | Synthetic cursor. `off` and `hidden` mean `none`. |
 | `AutoZoom` | `true`, `false` | `true` | Zoom toward clicks and typing. |
 | `ZoomScale` | 1–4 | `1.5` | How far auto-zoom pushes in. |
+| `Scale` | `1`, `2`, `3` | `2` | Capture density (`deviceScaleFactor`). Outputs are `Scale` times the CSS size; GIFs still cap at 1200px wide and fit `MaxGifSize`. `1` restores CSS-pixel output. |
 | `CaptionStyle` | `lower-third`, `subtitle`, `minimal` | `lower-third` | Caption treatment. |
 | `MaxGifSize` | 50KB–50MB | `4MB` | The GIF encoder lowers fps, then width, until the file fits or it reaches 8 fps and 480px. |
 | `Social` | `true`, `false` | `false` | Also write a 720×1280 MP4, reframed along the camera path. `demo.gif` produces `demo-9x16.mp4`. |
@@ -275,6 +308,7 @@ Before each frame is written, rolltape redacts `input[type="password"]`, `input[
 
 ```bash
 rolltape demo.tape --serve "npm run dev" --out dist/media --format gif,mp4,png
+rolltape demo.tape --serve "npm run dev" --watch
 rolltape check demo.tape
 rolltape init
 rolltape record http://localhost:3000 -o demo.tape
@@ -291,6 +325,8 @@ rolltape mcp
 | `--no-cache` | Record again even if the raw capture is cached. |
 | `--variant <pair...>` | Render one cell of a matrix, for example `--variant theme=dark locale=bn`. |
 | `--verbose` | Print each capture and composite step. |
+| `--watch` | Render, then re-render whenever the tape file changes. Serves a preview of the latest outputs that reloads itself after each render. A broken edit prints the error and keeps watching. Ctrl+C stops. |
+| `--watch-port <port>` | Preview port for `--watch`. Default `4317`; `0` picks a free port. |
 
 | Command | Flags |
 | --- | --- |
@@ -299,6 +335,8 @@ rolltape mcp
 | `rolltape record <url>` | `-o, --out <file>` is required. `--headless` hides the browser. `--width` and `--height` default to 1280 and 800. The URL must be `http`, `https`, or `file`. |
 | `rolltape mcp` | Start the stdio MCP server. No flags. |
 | `--help`, `--version` | Usage, and the current version. |
+
+With `--watch`, the preview at `http://127.0.0.1:4317/` shows every output of the latest render (GIF/PNG/WebP as images, MP4/WebM as looping video) and refreshes when a re-render lands. `--serve` still applies: the dev server is started for each render and stopped after it.
 
 `record` turns a browsing session into a tape. Selectors prefer visible text, then role, then `data-testid`, then CSS. Close the browser window when you are done.
 

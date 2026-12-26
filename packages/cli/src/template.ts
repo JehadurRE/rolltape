@@ -9,6 +9,7 @@ Set WindowFrame macos
 Set Cursor smooth
 Set AutoZoom true
 Set ZoomScale 1.5
+Set Scale 2
 Set CaptionStyle lower-third
 Set MaxGifSize 4MB
 

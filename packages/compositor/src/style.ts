@@ -9,6 +9,8 @@ export interface CompositeStyle {
   cursor: CursorStyle;
   autoZoom: boolean;
   zoomScale: number;
+  /** Capture/composite density: 1, 2, or 3. Layout stays in CSS pixels. */
+  scale: number;
   captionStyle: CaptionStyleName;
   background?: string;
   watermark: boolean;
@@ -27,6 +29,7 @@ export function styleFromConfig(config: TapeConfig): CompositeStyle {
     cursor: config.cursor,
     autoZoom: config.autoZoom,
     zoomScale: config.zoomScale,
+    scale: config.scale,
     captionStyle: config.captionStyle,
     watermark: config.watermark,
     theme,
@@ -42,12 +45,15 @@ export function chromeHeight(frame: WindowFrameName): number {
   return 42;
 }
 
-export function outputSize(style: Pick<CompositeStyle, "pageWidth" | "pageHeight" | "padding" | "windowFrame">): {
+export function outputSize(
+  style: Pick<CompositeStyle, "pageWidth" | "pageHeight" | "padding" | "windowFrame"> & { scale?: number },
+): {
   width: number;
   height: number;
 } {
-  let width = style.pageWidth + style.padding * 2;
-  let height = style.pageHeight + style.padding * 2 + chromeHeight(style.windowFrame);
+  const scale = style.scale ?? 1;
+  let width = (style.pageWidth + style.padding * 2) * scale;
+  let height = (style.pageHeight + style.padding * 2 + chromeHeight(style.windowFrame)) * scale;
   if (width % 2 === 1) width += 1;
   if (height % 2 === 1) height += 1;
   return { width, height };
