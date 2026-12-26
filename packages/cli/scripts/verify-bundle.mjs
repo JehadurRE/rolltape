@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +22,14 @@ if (!cli.includes("realpathSync")) failures.push("dist/cli.js is missing the npx
 for (const name of ["playwright", "@napi-rs/canvas", "ffmpeg-static", "commander", "picocolors"]) {
   if (!specifierPattern(name.replace("/", "\\/")).test(cli) && !cli.includes(`"${name}"`) && !cli.includes(`'${name}'`)) {
     failures.push(`dist/cli.js should keep ${name} external`);
+  }
+}
+
+for (const font of ["NotoSansBengali-Regular.ttf", "NotoSansBengali-SemiBold.ttf", "LICENSE"]) {
+  try {
+    await access(path.join(root, "dist/fonts", font));
+  } catch {
+    failures.push(`dist/fonts/${font} is missing (bundled caption fonts must ship with the CLI)`);
   }
 }
 
