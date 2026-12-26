@@ -130,14 +130,37 @@ async function encodePoster(request: EncodeRequest, file: string): Promise<void>
  * Two-pass palette GIF. If the file is over maxGifSize, lower fps and width
  * until it fits or the floor (8 fps, 480px) is reached.
  */
+export interface GifAttempt {
+  fps: number;
+  width: number;
+}
+
+/**
+ * The fps/width ladder the GIF encoder walks until the file fits
+ * maxGifSize. Width is capped at 1200px, so retina (Scale 2/3) frames
+ * downscale into the same budget instead of blowing past it.
+ */
+export function gifAttempts(sourceWidth: number, sourceFps: number): GifAttempt[] {
+  let fps = Math.min(sourceFps, 15);
+  let width = even(Math.min(sourceWidth, 1200));
+  const attempts: GifAttempt[] = [{ fps, width }];
+  for (let attempt = 1; attempt < 6; attempt++) {
+    if (fps > 8) fps = Math.max(8, Math.round(fps * 0.75));
+    else if (width > 480) width = even(Math.max(480, Math.round(width * 0.82)));
+    else break;
+    attempts.push({ fps, width });
+  }
+  return attempts;
+}
+
 export async function encodeGif(request: EncodeRequest, file: string): Promise<boolean> {
-  let fps = Math.min(request.fps, 15);
-  let width = even(Math.min(request.width, 1200));
   let best: { path: string; bytes: number } | null = null;
   const work = path.join(path.dirname(file), `.gif-work-${process.pid}-${Date.now()}`);
   await mkdir(work, { recursive: true });
   try {
-    for (let attempt = 0; attempt < 6; attempt++) {
+    const attempts = gifAttempts(request.width, request.fps);
+    for (let attempt = 0; attempt < attempts.length; attempt++) {
+      const { fps, width } = attempts[attempt]!;
       const candidate = path.join(work, `try-${attempt}.gif`);
       await twoPassGif(request.framesDir, request.frameCount, request.fps, fps, width, candidate);
       const bytes = await sizeOf(candidate);
@@ -146,9 +169,6 @@ export async function encodeGif(request: EncodeRequest, file: string): Promise<b
         await copyFile(candidate, file);
         return true;
       }
-      if (fps > 8) fps = Math.max(8, Math.round(fps * 0.75));
-      else if (width > 480) width = even(Math.max(480, Math.round(width * 0.82)));
-      else break;
     }
     if (!best) throw new Error("GIF encode produced no file.");
     await copyFile(best.path, file);

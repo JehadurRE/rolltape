@@ -84,6 +84,16 @@ const COMMAND_DOCS = {
     summary: "Move the camera onto a target. Scale is between 1 and 4.",
     example: 'Zoom "#chart" 1.6 1.2s',
   },
+  Highlight: {
+    syntax: "Highlight <target> [duration]",
+    summary: "Spotlight a target: dim the page, glow an outline around it. Default duration is 1.6s.",
+    example: 'Highlight "#chart" 1.6s',
+  },
+  Drag: {
+    syntax: "Drag <from> <to> [duration]",
+    summary: "Press on one target, drag to another, release. Default duration is 900ms. Both targets should share a viewport.",
+    example: 'Drag "#card" "#done" 900ms',
+  },
   Caption: {
     syntax: 'Caption <text> [duration]',
     summary: "Draw a lower-third caption. Default duration is 2s.",
@@ -173,6 +183,12 @@ const SETTING_DOCS = {
     summary: "How far auto-zoom pushes in.",
     example: "Set ZoomScale 1.5",
   },
+  Scale: {
+    values: "1 | 2 | 3",
+    default: String(DEFAULTS.scale),
+    summary: "Capture density (deviceScaleFactor). 2 is retina: outputs are twice the CSS size, GIFs still respect MaxGifSize.",
+    example: "Set Scale 2",
+  },
   Locale: {
     values: "BCP 47 tag",
     default: DEFAULTS.locale,
@@ -220,6 +236,7 @@ Set Padding 64
 Set WindowFrame macos
 Set Cursor smooth
 Set AutoZoom true
+Set Scale 2
 Set CaptionStyle lower-third
 Set MaxGifSize 4MB
 
@@ -242,7 +259,8 @@ export function listDirectives(): DirectiveCatalog {
       "Lines starting with # are comments. A # inside a token, such as #submit or #0b0b0f, is not a comment.",
       "Variant theme=light,dark locale=en,bn renders four tapes. Each Goto URL gains rt.theme and rt.locale.",
       "Set Theme both is the same theme axis. Output names gain a suffix such as demo-light-en.gif.",
-      "Sleep, Caption, Zoom, Background, Padding, WindowFrame, and Cursor are applied in the composite. Changing them does not require a new browser recording when the capture cache is warm.",
+      "Sleep, Caption, Zoom, Highlight duration, Background, Padding, WindowFrame, and Cursor are applied in the composite. Changing them does not require a new browser recording when the capture cache is warm. Scale, Drag, and Highlight targets are part of the capture.",
+      "Set Scale 2 (the default) captures at retina density; Set Scale 1 restores CSS-pixel output.",
       "A tape must contain a Goto and should stay under 120 seconds.",
     ],
     example: EXAMPLE,

@@ -21,6 +21,7 @@ export function expectedStateCount(actions: readonly Action[]): number {
       case "key":
       case "hover":
       case "scroll":
+      case "drag":
       case "screenshot":
         count += 1;
         break;
@@ -57,6 +58,9 @@ export function simulateTimeline(options: {
     clicks: [],
     captions: [],
     zooms: [],
+    highlights: [],
+    drags: [],
+    scale: config.scale,
     keys: [],
     posterTimes: [],
     locale: config.locale,
@@ -158,6 +162,39 @@ export function simulateTimeline(options: {
           y: box.y + box.height / 2,
         });
         t += action.durationMs;
+        break;
+      }
+      case "highlight": {
+        const box = boxOf(action.target);
+        arrive(box.x + box.width / 2, box.y + box.height / 2);
+        timeline.highlights.push({ t, durationMs: action.durationMs, box: { ...box } });
+        t += action.durationMs;
+        break;
+      }
+      case "drag": {
+        const fromBox = boxOf(action.from);
+        const toBox = boxOf(action.to);
+        const from = { x: fromBox.x + fromBox.width / 2, y: fromBox.y + fromBox.height / 2 };
+        const to = { x: toBox.x + toBox.width / 2, y: toBox.y + toBox.height / 2 };
+        arrive(from.x, from.y);
+        const start = t;
+        timeline.drags.push({ t: start, durationMs: action.durationMs, from, to });
+        // Intermediate keyframes keep the held pointer on a near-straight
+        // path; cursorAt eases each short segment, endpoints stay exact.
+        const steps = Math.max(2, Math.round(action.durationMs / 120));
+        for (let step = 1; step <= steps; step++) {
+          const u = step / steps;
+          timeline.pointer.push({
+            t: start + Math.round(action.durationMs * u),
+            x: from.x + (to.x - from.x) * u,
+            y: from.y + (to.y - from.y) * u,
+          });
+        }
+        t = start + action.durationMs;
+        x = to.x;
+        y = to.y;
+        take();
+        t += TIMING.dragHold;
         break;
       }
       case "caption":

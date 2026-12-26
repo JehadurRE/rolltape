@@ -21,6 +21,8 @@ const COMMAND_SET = new Set([
   "Wait",
   "Sleep",
   "Zoom",
+  "Highlight",
+  "Drag",
   "Caption",
   "Mask",
   "Screenshot",

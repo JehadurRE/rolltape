@@ -8,6 +8,7 @@ Set Padding 36
 Set WindowFrame macos
 Set Cursor none
 Set AutoZoom false
+Set Scale 2
 Set Watermark true
 
 Goto http://127.0.0.1:4173/comment.html

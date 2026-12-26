@@ -12,6 +12,7 @@ Set Padding 44
 Set WindowFrame macos
 Set Cursor smooth
 Set AutoZoom false
+Set Scale 2
 Set Watermark true
 Set CaptionStyle lower-third
 

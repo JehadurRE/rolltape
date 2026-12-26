@@ -60,6 +60,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
   let cursor: CursorStyle = DEFAULTS.cursor;
   let autoZoom = DEFAULTS.autoZoom;
   let zoomScale = DEFAULTS.zoomScale;
+  let scale = DEFAULTS.scale;
   let locale = DEFAULTS.locale;
   let colorScheme: ColorSchemeName | undefined;
   let colorSchemeExplicit = false;
@@ -130,6 +131,9 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             },
             setZoomScale: (value) => {
               zoomScale = value;
+            },
+            setScale: (value) => {
+              scale = value;
             },
             setLocale: (value) => {
               locale = value;
@@ -227,6 +231,29 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             loc: statement.loc,
           });
           break;
+        case "highlight":
+          if (statement.durationMs <= 0 || statement.durationMs > MAX_ACTION_MS) {
+            issue("Highlight duration must be between 1ms and 30s.", statement.loc.line, statement.loc.column);
+          }
+          actions.push({
+            kind: "highlight",
+            target: statement.target,
+            durationMs: statement.durationMs,
+            loc: statement.loc,
+          });
+          break;
+        case "drag":
+          if (statement.durationMs < 100 || statement.durationMs > MAX_ACTION_MS) {
+            issue("Drag duration must be between 100ms and 30s.", statement.loc.line, statement.loc.column);
+          }
+          actions.push({
+            kind: "drag",
+            from: statement.from,
+            to: statement.to,
+            durationMs: statement.durationMs,
+            loc: statement.loc,
+          });
+          break;
         case "caption":
           if (statement.durationMs <= 0 || statement.durationMs > MAX_ACTION_MS) {
             issue("Caption duration must be between 1ms and 30s.", statement.loc.line, statement.loc.column);
@@ -311,6 +338,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
     cursor,
     autoZoom,
     zoomScale,
+    scale,
     locale,
     colorSchemeExplicit,
     maxGifSize,
@@ -341,6 +369,7 @@ function applySet(
     setCursor: (value: CursorStyle) => void;
     setAutoZoom: (value: boolean) => void;
     setZoomScale: (value: number) => void;
+    setScale: (value: number) => void;
     setLocale: (value: string) => void;
     setColorScheme: (value: ColorSchemeName) => void;
     setMaxGifSize: (value: number) => void;
@@ -419,6 +448,13 @@ function applySet(
       const n = parseNumber(value);
       if (n === null || n < 1 || n > 4) bad("ZoomScale must be a number between 1 and 4.");
       else sinks.setZoomScale(n);
+      break;
+    }
+    case "Scale": {
+      const n = parseNumber(value);
+      if (n === null || !Number.isInteger(n) || n < 1 || n > 3) {
+        bad("Scale must be 1, 2, or 3 (capture density; 2 is retina).");
+      } else sinks.setScale(n);
       break;
     }
     case "Locale":
@@ -571,6 +607,12 @@ export function estimateDuration(actions: Action[]): number {
         break;
       case "caption":
         total += action.durationMs;
+        break;
+      case "highlight":
+        total += action.durationMs + 400;
+        break;
+      case "drag":
+        total += action.durationMs + 700;
         break;
       case "screenshot":
         total += 40;

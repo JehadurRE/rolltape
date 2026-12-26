@@ -68,6 +68,7 @@ export async function recordTape(options: {
       hash,
       width: options.config.width,
       height: options.config.height,
+      scale: options.config.scale,
       title: captured.title,
       url: captured.url,
       boxes: captured.boxes,
@@ -101,7 +102,7 @@ async function capture(
     const scheme = config.colorScheme ?? effectiveColorScheme(config);
     const context = await browser.newContext({
       viewport: { width: config.width, height: config.height },
-      deviceScaleFactor: 1,
+      deviceScaleFactor: config.scale,
       colorScheme: scheme === "no-preference" ? "light" : scheme,
       locale: playwrightLocale(config.locale),
       reducedMotion: "reduce",
@@ -136,11 +137,15 @@ async function capture(
       states.push(file);
     };
 
-    const measure = async (target: string, loc: { line: number; column: number }): Promise<BBox> => {
+    const measure = async (
+      target: string,
+      loc: { line: number; column: number },
+      options?: { scroll?: boolean },
+    ): Promise<BBox> => {
       const locator = resolveLocator(page, target);
       try {
         await locator.waitFor({ state: "visible", timeout: 10_000 });
-        await locator.scrollIntoViewIfNeeded();
+        if (options?.scroll !== false) await locator.scrollIntoViewIfNeeded();
       } catch {
         await missing(page, config, target, loc);
       }
@@ -226,6 +231,34 @@ async function capture(
           log(`measure zoom ${action.target}`);
           await measure(action.target, action.loc);
           break;
+        case "highlight":
+          log(`measure highlight ${action.target}`);
+          await measure(action.target, action.loc);
+          break;
+        case "drag": {
+          log(`drag ${action.from} -> ${action.to}`);
+          await measure(action.from, action.loc);
+          await measure(action.to, action.loc);
+          // Re-measure without scrolling: scrolling to the target may have
+          // moved the source, and both boxes must describe one viewport.
+          const from = await measure(action.from, action.loc, { scroll: false });
+          const to = await measure(action.to, action.loc, { scroll: false });
+          const fromX = from.x + from.width / 2;
+          const fromY = from.y + from.height / 2;
+          const toX = to.x + to.width / 2;
+          const toY = to.y + to.height / 2;
+          await page.mouse.move(fromX, fromY);
+          await page.mouse.down();
+          const steps = Math.max(8, Math.round(action.durationMs / 50));
+          for (let step = 1; step <= steps; step++) {
+            const u = step / steps;
+            await page.mouse.move(fromX + (toX - fromX) * u, fromY + (toY - fromY) * u);
+          }
+          await page.mouse.up();
+          await page.waitForTimeout(40);
+          await shoot();
+          break;
+        }
         case "screenshot":
           await shoot();
           break;

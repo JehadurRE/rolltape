@@ -1,4 +1,4 @@
-import type { ClickMark, PointerKeyframe } from "@rolltape/core";
+import type { ClickMark, DragMark, PointerKeyframe } from "@rolltape/core";
 import { EASE_OUT, clamp } from "./easing.js";
 
 export interface CursorPoint {
@@ -63,4 +63,9 @@ export function ripplesAt(clicks: readonly ClickMark[], t: number): Ripple[] {
 
 export function cursorPressed(clicks: readonly ClickMark[], t: number): boolean {
   return clicks.some((click) => t >= click.t && t <= click.t + 130);
+}
+
+/** True while a Drag holds the pointer down. */
+export function dragPressed(drags: readonly DragMark[], t: number): boolean {
+  return drags.some((drag) => t >= drag.t && t <= drag.t + drag.durationMs);
 }

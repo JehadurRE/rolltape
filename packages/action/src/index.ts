@@ -31,6 +31,11 @@ async function main(): Promise<void> {
   const result = await runAction({
     config,
     tapes,
+    commitContext: {
+      eventName: process.env.GITHUB_EVENT_NAME,
+      ref: process.env.GITHUB_REF,
+      actor: process.env.GITHUB_ACTOR,
+    },
     repo: {
       owner: owner ?? "",
       repo: repo ?? "",

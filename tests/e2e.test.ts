@@ -83,6 +83,68 @@ Caption "Hello" 400ms
     }
   });
 
+  it("renders retina Scale, Highlight, and Drag, with the GIF inside budget", async () => {
+    const server = await serve(fixtureRoot);
+    const dir = await mkdtemp(path.join(tmpdir(), "rolltape-v030-"));
+    try {
+      const { writeFile } = await import("node:fs/promises");
+      const tape = path.join(dir, "drag.tape");
+      await writeFile(
+        tape,
+        `Output ${path.join(dir, "drag.gif")} ${path.join(dir, "drag.png")}
+Set Width 800
+Set Height 900
+Set Fps 8
+Set Padding 24
+Set Scale 2
+Set Watermark false
+Set MaxGifSize 1MB
+Goto ${server.url}
+Highlight "#chart" 600ms
+Drag "#drag-card" "#drop-zone" 700ms
+Screenshot
+Caption "Dropped" 500ms
+`,
+      );
+      const summary = await renderTape({ file: tape, cacheDir: path.join(dir, "cache") });
+      const png = summary.outputs.find((output) => output.format === "png")!;
+      const gif = summary.outputs.find((output) => output.format === "gif")!;
+      // (800 + 48) x (900 + 48 + 42 chrome), doubled by Scale 2.
+      expect(png.width).toBe(1696);
+      expect(png.height).toBe(1980);
+      const image = await loadImage(png.file);
+      expect(image.width).toBe(1696);
+      expect(image.height).toBe(1980);
+      expect(gif.withinBudget).toBe(true);
+      expect(gif.bytes).toBeLessThanOrEqual(1024 * 1024);
+
+      // The drag really dropped the card: the status bar turned green in
+      // the captured state. Measure its box on a same-size page, then
+      // sample the poster (Screenshot after the drop, before the caption
+      // covers the bottom of the window).
+      const browser = await launchBrowser(true);
+      try {
+        const page = await browser.newPage({ viewport: { width: 800, height: 900 } });
+        await page.goto(server.url, { waitUntil: "load" });
+        const status = await page.locator("#drag-status").boundingBox();
+        expect(status).toBeTruthy();
+        const canvas = createCanvas(image.width, image.height);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        // Page CSS px -> composite px: +padding, +chrome, x Scale.
+        const x = Math.floor((24 + status!.x + status!.width / 2) * 2);
+        const y = Math.floor((24 + 42 + status!.y + status!.height / 2) * 2);
+        const pixel = ctx.getImageData(x, y, 1, 1).data;
+        expect(pixel[1]!).toBeGreaterThan(pixel[0]! + 40);
+        expect(pixel[1]!).toBeGreaterThan(pixel[2]! + 40);
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
   it("composites a window frame around a raw frame", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "rolltape-frame-"));
     const raw = path.join(dir, "raw.png");
@@ -96,7 +158,7 @@ Caption "Hello" 400ms
     const { writeFile } = await import("node:fs/promises");
     await writeFile(raw, canvas.toBuffer("image/png"));
     const config = validateTape(
-      parseTape("Output out.png\nSet Width 320\nSet Height 200\nSet Padding 20\nSet Fps 10\nGoto https://example.com\n", "t.tape"),
+      parseTape("Output out.png\nSet Width 320\nSet Height 200\nSet Padding 20\nSet Fps 10\nSet Scale 1\nGoto https://example.com\n", "t.tape"),
     );
     const style = styleFromConfig(config);
     const size = outputSize(style);
@@ -116,6 +178,9 @@ Caption "Hello" 400ms
         clicks: [{ t: 200, x: 180, y: 100 }],
         captions: [{ t: 0, text: "Hello", durationMs: 200 }],
         zooms: [],
+        highlights: [],
+        drags: [],
+        scale: 2,
         keys: [{ t: 0, combo: "Meta+K" }],
         posterTimes: [],
         locale: "en-US",
@@ -143,6 +208,9 @@ Caption "Hello" 400ms
         clicks: [],
         captions: [],
         zooms: [],
+        highlights: [],
+        drags: [],
+        scale: 2,
         keys: [],
         posterTimes: [],
         locale: "en-US",

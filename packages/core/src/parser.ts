@@ -79,6 +79,10 @@ function parseLine(line: string, lineNo: number, file: string, source: string): 
       return parseSleep(rest, loc, file, source);
     case "Zoom":
       return parseZoom(rest, loc, file, source);
+    case "Highlight":
+      return parseHighlight(rest, loc, file, source);
+    case "Drag":
+      return parseDrag(rest, loc, file, source);
     case "Caption":
       return parseCaption(rest, loc, file, source);
     case "Screenshot":
@@ -303,6 +307,39 @@ function parseZoom(rest: Token[], loc: { line: number; column: number }, file: s
   }
   if (rest.length > 3) fail("unexpected extra arguments after Zoom.", file, loc.line, rest[3]!.column, source);
   return { type: "zoom", target, scale: scaleToken.number, durationMs, loc };
+}
+
+function parseHighlight(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  if (rest.length === 0) {
+    fail('Highlight needs a target, for example Highlight "#chart" 1.6s.', file, loc.line, loc.column, source);
+  }
+  const target = rest[0]!.value;
+  let durationMs = 1600;
+  if (rest[1]) {
+    if (rest[1].ms === undefined) {
+      fail("Highlight duration must look like 1.6s or 800ms.", file, loc.line, rest[1].column, source);
+    }
+    durationMs = rest[1].ms;
+  }
+  if (rest.length > 2) fail("unexpected extra arguments after Highlight.", file, loc.line, rest[2]!.column, source);
+  return { type: "highlight", target, durationMs, loc };
+}
+
+function parseDrag(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  if (rest.length < 2) {
+    fail('Drag needs a source and a target, for example Drag "#card" "#done" 900ms.', file, loc.line, loc.column, source);
+  }
+  const from = rest[0]!.value;
+  const to = rest[1]!.value;
+  let durationMs = 900;
+  if (rest[2]) {
+    if (rest[2].ms === undefined) {
+      fail("Drag duration must look like 900ms or 1.2s.", file, loc.line, rest[2].column, source);
+    }
+    durationMs = rest[2].ms;
+  }
+  if (rest.length > 3) fail("unexpected extra arguments after Drag.", file, loc.line, rest[3]!.column, source);
+  return { type: "drag", from, to, durationMs, loc };
 }
 
 function parseCaption(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {

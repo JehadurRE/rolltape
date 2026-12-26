@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { GlobalFonts, createCanvas, loadImage, type Image } from "@napi-rs/canvas";
-import type { CaptionMark, KeyMark, RecordingTimeline } from "@rolltape/core";
+import type { CaptionMark, HighlightMark, KeyMark, RecordingTimeline } from "@rolltape/core";
 import { buildZoomSpans, cameraAt, frameAt, sourceRect } from "./camera.js";
-import { cursorAt, cursorPressed, ripplesAt } from "./cursor.js";
+import { cursorAt, cursorPressed, dragPressed, ripplesAt } from "./cursor.js";
 import { clamp } from "./easing.js";
 import { parseLinearGradient } from "./gradient.js";
 import { SOCIAL_SIZE, backgroundOf, chromeHeight, outputSize, type CompositeStyle } from "./style.js";
@@ -209,10 +209,17 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
   const { style, timeline, image, t, social, spans } = input;
   const family = ensureFonts();
   const size = social ? SOCIAL_SIZE : outputSize(style);
+  // Layout, chrome, captions, and the cursor are authored in CSS pixels;
+  // the canvas is `scale` times denser so retina captures stay sharp.
+  // The social reframe keeps its fixed 720x1280 canvas.
+  const density = social ? 1 : Math.max(1, style.scale);
+  const logical = { width: size.width / density, height: size.height / density };
   ctx.clearRect(0, 0, size.width, size.height);
-  paintBackground(ctx, size.width, size.height, backgroundOf(style));
+  ctx.save();
+  ctx.scale(density, density);
+  paintBackground(ctx, logical.width, logical.height, backgroundOf(style));
 
-  const layout = layoutWindow(style, size.width, size.height, social);
+  const layout = layoutWindow(style, logical.width, logical.height, social);
   const camera = cameraAt(spans, t, { width: style.pageWidth, height: style.pageHeight });
   const src = sourceRect(camera, { width: style.pageWidth, height: style.pageHeight });
   const dark = style.theme === "dark";
@@ -246,12 +253,27 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
     }
   }
 
-  ctx.drawImage(image, src.x, src.y, src.w, src.h, layout.contentX, layout.contentY, layout.contentW, layout.contentH);
+  // The captured frame is pageWidth*scale pixels; src is in CSS pixels.
+  const imageScale = image.width / style.pageWidth;
+  ctx.drawImage(
+    image,
+    src.x * imageScale,
+    src.y * imageScale,
+    src.w * imageScale,
+    src.h * imageScale,
+    layout.contentX,
+    layout.contentY,
+    layout.contentW,
+    layout.contentH,
+  );
 
   const map = (px: number, py: number) => ({
     x: layout.contentX + ((px - src.x) / src.w) * layout.contentW,
     y: layout.contentY + ((py - src.y) / src.h) * layout.contentH,
   });
+
+  const highlight = activeHighlight(timeline.highlights ?? [], t);
+  if (highlight) drawHighlight(ctx, layout, highlight, map, dark, t);
 
   if (style.cursor === "smooth") {
     for (const ripple of ripplesAt(timeline.clicks, t)) {
@@ -269,7 +291,7 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
     }
     const pointer = cursorAt(timeline.pointer, t);
     const screen = map(pointer.x, pointer.y);
-    const pressed = cursorPressed(timeline.clicks, t);
+    const pressed = cursorPressed(timeline.clicks, t) || dragPressed(timeline.drags ?? [], t);
     drawCursor(ctx, screen.x, screen.y, (pressed ? 0.9 : 1) * (social ? 0.85 : 1));
   }
 
@@ -292,8 +314,81 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
     ctx.fillStyle = dark ? "rgba(255,255,255,0.55)" : "rgba(15,23,42,0.45)";
     ctx.textAlign = "right";
     ctx.textBaseline = "bottom";
-    ctx.fillText("made with rolltape", size.width - 18, size.height - 14);
+    ctx.fillText("made with rolltape", logical.width - 18, logical.height - 14);
   }
+  ctx.restore();
+}
+
+/** Fade envelope for a Highlight: 250ms in, hold, 250ms out. */
+export function highlightAlpha(t: number, mark: HighlightMark): number {
+  const fade = Math.min(250, Math.max(1, mark.durationMs / 4));
+  if (t < mark.t || t > mark.t + mark.durationMs) return 0;
+  return clamp(Math.min((t - mark.t) / fade, (mark.t + mark.durationMs - t) / fade), 0, 1);
+}
+
+export function activeHighlight(
+  highlights: readonly HighlightMark[],
+  t: number,
+): { mark: HighlightMark; alpha: number } | null {
+  let best: { mark: HighlightMark; alpha: number } | null = null;
+  for (const mark of highlights) {
+    const alpha = highlightAlpha(t, mark);
+    if (alpha <= 0) continue;
+    if (!best || alpha >= best.alpha) best = { mark, alpha };
+  }
+  return best;
+}
+
+function drawHighlight(
+  ctx: DrawCtx,
+  layout: WindowLayout,
+  active: { mark: HighlightMark; alpha: number },
+  map: (px: number, py: number) => { x: number; y: number },
+  dark: boolean,
+  t: number,
+): void {
+  const { mark, alpha } = active;
+  const topLeft = map(mark.box.x, mark.box.y);
+  const bottomRight = map(mark.box.x + mark.box.width, mark.box.y + mark.box.height);
+  const pad = 8;
+  const x = topLeft.x - pad;
+  const y = topLeft.y - pad;
+  const w = bottomRight.x - topLeft.x + pad * 2;
+  const h = bottomRight.y - topLeft.y + pad * 2;
+  const radius = Math.min(14, w / 2, h / 2);
+
+  ctx.save();
+  // Spotlight: dim the page, leave the target lit. Even-odd fill cuts the
+  // rounded-rect hole out of the dim layer.
+  ctx.beginPath();
+  ctx.rect(layout.contentX, layout.contentY, layout.contentW, layout.contentH);
+  roundedRectPath(ctx, x, y, w, h, radius);
+  ctx.fillStyle = `rgba(4, 6, 14, ${0.48 * alpha})`;
+  ctx.fill("evenodd");
+  // Glow ring, gently pulsing while held.
+  const pulse = 0.75 + 0.25 * Math.sin((((t - mark.t) % 900) / 900) * Math.PI * 2);
+  ctx.shadowColor = `rgba(245, 158, 11, ${0.85 * alpha})`;
+  ctx.shadowBlur = 18 * pulse;
+  roundedRect(ctx, x, y, w, h, radius);
+  ctx.strokeStyle = dark ? `rgba(251, 191, 36, ${alpha})` : `rgba(217, 119, 6, ${alpha})`;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  roundedRect(ctx, x, y, w, h, radius);
+  ctx.strokeStyle = `rgba(255, 255, 255, ${0.55 * alpha})`;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function roundedRectPath(ctx: DrawCtx, x: number, y: number, w: number, h: number, r: number): void {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
 }
 
 interface WindowLayout {

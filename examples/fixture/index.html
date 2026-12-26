@@ -13,6 +13,11 @@
       #chart { margin-top: 20px; height: 120px; background: #e2e8f0; border-radius: 12px; padding: 12px; }
       #email, #key, #google, #private { margin-top: 12px; font-size: 16px; background: white; padding: 8px; }
       input[type="password"] { margin-top: 12px; font-size: 16px; padding: 8px; }
+      #board { position: relative; margin-top: 20px; height: 90px; }
+      #drag-card { position: absolute; left: 0; top: 0; width: 90px; height: 44px; background: #7c3aed; color: white; border-radius: 8px; display: flex; align-items: center; justify-content: center; cursor: grab; user-select: none; touch-action: none; }
+      #drop-zone { position: absolute; right: 0; top: 0; width: 150px; height: 80px; border: 2px dashed #94a3b8; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+      #drag-status { margin-top: 8px; height: 24px; background: #e2e8f0; border-radius: 6px; padding: 2px 8px; }
+      #drag-status.dropped { background: #16a34a; color: white; }
     </style>
   </head>
   <body>
@@ -29,6 +34,35 @@
       <p id="google">Google AIzaSyA1234567890abcdefghij</p>
       <p id="private" data-private>internal roadmap</p>
       <input id="pw" type="password" value="hunter2" />
+      <div id="board">
+        <div id="drag-card">Card</div>
+        <div id="drop-zone">Done</div>
+      </div>
+      <div id="drag-status">Waiting</div>
+      <script>
+        const card = document.getElementById("drag-card");
+        const zone = document.getElementById("drop-zone");
+        const status = document.getElementById("drag-status");
+        let dragging = false;
+        card.addEventListener("pointerdown", (event) => {
+          dragging = true;
+          card.setPointerCapture(event.pointerId);
+        });
+        card.addEventListener("pointermove", (event) => {
+          if (!dragging) return;
+          const board = document.getElementById("board").getBoundingClientRect();
+          card.style.left = Math.max(0, event.clientX - board.left - 45) + "px";
+          card.style.top = Math.max(0, event.clientY - board.top - 22) + "px";
+        });
+        card.addEventListener("pointerup", (event) => {
+          dragging = false;
+          const rect = zone.getBoundingClientRect();
+          if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) {
+            status.textContent = "Dropped";
+            status.classList.add("dropped");
+          }
+        });
+      </script>
     </main>
   </body>
 </html>

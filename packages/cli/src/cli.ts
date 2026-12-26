@@ -8,6 +8,7 @@ import pc from "picocolors";
 import { expandVariants, formatTapeError, formatTapeIssues, parseTape, TapeError, TapeValidationError, validateTape } from "@rolltape/core";
 import { recordToTape } from "@rolltape/recorder";
 import { formatByteSize, renderTape } from "./render.js";
+import { watchTape } from "./watch.js";
 import { STARTER_TAPE } from "./template.js";
 
 let keepAlive = false;
@@ -29,7 +30,7 @@ export function buildProgram(): Command {
   program
     .name("rolltape")
     .description("VHS for web apps. Write a short .tape, get a polished product demo.")
-    .version("0.2.1")
+    .version("0.3.0")
     .showHelpAfterError()
     .exitOverride();
 
@@ -103,6 +104,8 @@ export function buildProgram(): Command {
     .option("--no-cache", "re-record even when the raw capture is cached")
     .option("--variant <pair...>", "render one matrix cell, for example theme=dark")
     .option("--verbose", "print capture and composite progress")
+    .option("--watch", "re-render whenever the tape changes, and serve a preview of the latest output")
+    .option("--watch-port <port>", "preview port for --watch (0 picks a free port)", "4317")
     .action(async (file: string, opts: {
       serve?: string;
       out?: string;
@@ -110,27 +113,58 @@ export function buildProgram(): Command {
       cache?: boolean;
       variant?: string[];
       verbose?: boolean;
+      watch?: boolean;
+      watchPort?: string;
     }) => {
       console.log(`${pc.cyan("rolltape")}  ${file}`);
-      const summary = await renderTape({
+      const render = () =>
+        renderTape({
+          file,
+          serve: opts.serve,
+          outDir: opts.out,
+          format: opts.format,
+          noCache: opts.cache === false,
+          variant: opts.variant,
+          verbose: opts.verbose,
+          log: (message) => {
+            if (opts.verbose) console.log(`${pc.dim("·")} ${message}`);
+          },
+        });
+      const report = (summary: Awaited<ReturnType<typeof renderTape>>) => {
+        for (const output of summary.outputs) {
+          const budget = output.withinBudget === false ? pc.yellow(" over MaxGifSize") : "";
+          console.log(`${pc.green("wrote")}  ${output.file}  ${pc.dim(formatByteSize(output.bytes))}${budget}`);
+        }
+        if (summary.fromCache.some(Boolean)) {
+          console.log(pc.dim("    raw capture reused from .rolltape/cache"));
+        }
+      };
+      if (!opts.watch) {
+        report(await render());
+        return;
+      }
+      const port = Number(opts.watchPort ?? "4317");
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        throw new Error(`--watch-port must be a port number. Got '${opts.watchPort}'.`);
+      }
+      keepAlive = true;
+      const handle = await watchTape({
         file,
-        serve: opts.serve,
-        outDir: opts.out,
-        format: opts.format,
-        noCache: opts.cache === false,
-        variant: opts.variant,
-        verbose: opts.verbose,
-        log: (message) => {
-          if (opts.verbose) console.log(`${pc.dim("·")} ${message}`);
+        previewPort: port,
+        render: async () => {
+          const summary = await render();
+          report(summary);
+          return summary;
         },
+        log: (message) => console.log(`${pc.dim("·")} ${message}`),
+        onError: (error) => printError(error),
       });
-      for (const output of summary.outputs) {
-        const budget = output.withinBudget === false ? pc.yellow(" over MaxGifSize") : "";
-        console.log(`${pc.green("wrote")}  ${output.file}  ${pc.dim(formatByteSize(output.bytes))}${budget}`);
-      }
-      if (summary.fromCache.some(Boolean)) {
-        console.log(pc.dim("    raw capture reused from .rolltape/cache"));
-      }
+      const stop = () => {
+        void handle.close().then(() => process.exit(0));
+      };
+      process.once("SIGINT", stop);
+      process.once("SIGTERM", stop);
+      await handle.ready;
     });
 
   return program;
@@ -143,7 +177,7 @@ export async function checkFile(file: string): Promise<string> {
   const config = validateTape(doc);
   const variants = expandVariants(config);
   const outputs = config.outputs.map((output) => `${output.file} (${output.format})`).join(", ");
-  return `${doc.statements.length} statements · ${config.width}×${config.height} · ${config.fps} fps · ${variants.length} variant${variants.length === 1 ? "" : "s"} · ${outputs}`;
+  return `${doc.statements.length} statements · ${config.width}×${config.height} @${config.scale}x · ${config.fps} fps · ${variants.length} variant${variants.length === 1 ? "" : "s"} · ${outputs}`;
 }
 
 function printError(error: unknown): void {

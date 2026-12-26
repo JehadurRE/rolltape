@@ -19,6 +19,8 @@ export interface ActionConfig {
   artifactName: string;
   threshold: number;
   baselineDir?: string;
+  commit: boolean;
+  commitMessage: string;
 }
 
 export function parseActionInputs(raw: Record<string, string | undefined>, workspace: string): ActionConfig {
@@ -37,6 +39,10 @@ export function parseActionInputs(raw: Record<string, string | undefined>, works
     upload: parseFlag(pick(raw, ["upload", "INPUT_UPLOAD"]), true, "upload"),
     artifactName: parseArtifactName(pick(raw, ["artifact-name", "artifactName", "INPUT_ARTIFACT-NAME"])),
     threshold: parseThreshold(pick(raw, ["threshold", "INPUT_THRESHOLD"])),
+    commit: parseFlag(pick(raw, ["commit", "INPUT_COMMIT"]), false, "commit"),
+    commitMessage:
+      pick(raw, ["commit-message", "commitMessage", "INPUT_COMMIT-MESSAGE"]) ??
+      "chore: update rolltape renders [skip ci]",
   };
   if (serve) config.serve = serve;
   if (token) config.token = token;
