@@ -1,6 +1,8 @@
-import { copyFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import type { CaptionMark, OutputFormat, QualityName, WebmCodecName } from "@rolltape/core";
+import type { CaptionMark, ChapterMark, OutputFormat, QualityName, WebmCodecName } from "@rolltape/core";
+import { buildAudioGraph, mp4Chapters, renderFfmetadata, type AudioRequest } from "./audio.js";
 import { renderSrt, renderVtt } from "./captions.js";
 import { runFfmpeg } from "./ffmpeg.js";
 
@@ -30,6 +32,19 @@ export interface EncodeRequest {
   webpQuality?: number;
   /** Burned-in caption marks, for .srt/.vtt sidecar outputs. */
   captions?: readonly CaptionMark[];
+  /** Chapter marks: MP4 metadata plus VTT chapter cues. */
+  chapters?: readonly ChapterMark[];
+  /** Name for the MP4 lead-in chapter before the first declared chapter. */
+  chapterLeadIn?: string;
+  /** Video duration, for audio trim/fade and chapter ends. */
+  durationMs?: number;
+  /**
+   * Music/voiceover tracks and SFX events. MP4 gets AAC, WebM gets
+   * Opus; GIF, WebP, APNG, and PNG ignore audio cleanly.
+   */
+  audio?: AudioRequest;
+  /** Kill an ffmpeg encode after this many ms (regression tests). */
+  ffmpegTimeoutMs?: number;
 }
 
 export interface EncodedFile {
@@ -56,7 +71,13 @@ export async function encodeOutputs(request: EncodeRequest): Promise<EncodedFile
     }
     if (output.format === "srt" || output.format === "vtt") {
       const captions = request.captions ?? [];
-      await writeFile(output.file, output.format === "srt" ? renderSrt(captions) : renderVtt(captions), "utf8");
+      await writeFile(
+        output.file,
+        output.format === "srt"
+          ? renderSrt(captions)
+          : renderVtt(captions, request.chapters ?? [], request.durationMs ?? 0),
+        "utf8",
+      );
     } else if (output.format === "mp4") await encodeMp4(request, output.file);
     else if (output.format === "webm") await encodeWebm(request, output.file);
     else if (output.format === "webp") await encodeWebp(request, output.file);
@@ -76,74 +97,90 @@ function inputArgs(request: EncodeRequest): string[] {
     "1",
     "-i",
     path.join(request.framesDir, "frame_%05d.png"),
-    "-frames:v",
-    String(request.frameCount),
   ];
 }
 
+/** Output-side frame cap (must not sit between inputs). */
+function frameCap(request: EncodeRequest): string[] {
+  return ["-frames:v", String(request.frameCount)];
+}
+
+function audioArgs(request: EncodeRequest): { inputs: string[]; filter?: string } {
+  if (!request.audio) return { inputs: [] };
+  const graph = buildAudioGraph(request.audio, request.durationMs ?? (request.frameCount / request.fps) * 1000);
+  if (!graph) return { inputs: [] };
+  return { inputs: graph.inputs.flatMap((file) => ["-i", file]), filter: graph.filter };
+}
+
 async function encodeMp4(request: EncodeRequest, file: string): Promise<void> {
-  await runFfmpeg([
-    ...inputArgs(request),
-    "-vf",
-    "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-    "-c:v",
-    "libx264",
-    "-profile:v",
-    "high",
-    "-pix_fmt",
-    "yuv420p",
-    "-crf",
-    String(QUALITY_CRF[request.quality ?? "standard"].h264),
-    "-preset",
-    "medium",
-    "-movflags",
-    "+faststart",
-    file,
-  ]);
+  const audio = audioArgs(request);
+  const chapters = request.chapters ?? [];
+  let metadataFile: string | undefined;
+  let metadataDir: string | undefined;
+  const extraInputs = [...audio.inputs];
+  if (chapters.length > 0) {
+    metadataDir = await mkdtemp(path.join(tmpdir(), "rolltape-chapters-"));
+    metadataFile = path.join(metadataDir, "chapters.ffmeta");
+    await writeFile(
+      metadataFile,
+      renderFfmetadata(
+        mp4Chapters(chapters, request.chapterLeadIn),
+        request.durationMs ?? (request.frameCount / request.fps) * 1000,
+      ),
+      "utf8",
+    );
+    extraInputs.push("-i", metadataFile);
+  }
+  try {
+    await runFfmpeg([
+      ...inputArgs(request),
+      ...extraInputs,
+      ...(audio.filter
+        ? ["-filter_complex", `[0:v]scale=trunc(iw/2)*2:trunc(ih/2)*2[vout];${audio.filter}`, "-map", "[vout]", "-map", "[aout]"]
+        : ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]),
+      "-c:v",
+      "libx264",
+      "-profile:v",
+      "high",
+      "-pix_fmt",
+      "yuv420p",
+      "-crf",
+      String(QUALITY_CRF[request.quality ?? "standard"].h264),
+      "-preset",
+      "medium",
+      ...(audio.filter ? ["-c:a", "aac", "-b:a", "160k", "-ar", "48000"] : ["-an"]),
+      ...(metadataFile ? ["-map_metadata", String(1 + audio.inputs.length / 2)] : []),
+      "-movflags",
+      "+faststart",
+      ...frameCap(request),
+      file,
+    ], { timeoutMs: request.ffmpegTimeoutMs });
+  } finally {
+    if (metadataDir) await rm(metadataDir, { recursive: true, force: true });
+  }
 }
 
 async function encodeWebm(request: EncodeRequest, file: string): Promise<void> {
   const crf = String(QUALITY_CRF[request.quality ?? "standard"].vp9);
-  if ((request.webmCodec ?? "vp9") === "av1") {
-    // libaom-av1 ships in the bundled ffmpeg-static build. AV1 is much
-    // slower to encode than VP9; cpu-used 5 keeps demos practical while
-    // the files come out smaller at the same CRF.
-    await runFfmpeg([
-      ...inputArgs(request),
-      "-vf",
-      "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-      "-c:v",
-      "libaom-av1",
-      "-pix_fmt",
-      "yuv420p",
-      "-b:v",
-      "0",
-      "-crf",
-      crf,
-      "-cpu-used",
-      "5",
-      "-row-mt",
-      "1",
-      file,
-    ]);
-    return;
-  }
+  const audio = audioArgs(request);
+  const codecArgs =
+    (request.webmCodec ?? "vp9") === "av1"
+      ? // libaom-av1 ships in the bundled ffmpeg-static build. AV1 is much
+        // slower to encode than VP9; cpu-used 5 keeps demos practical
+        // while the files come out smaller at the same CRF.
+        ["-c:v", "libaom-av1", "-pix_fmt", "yuv420p", "-b:v", "0", "-crf", crf, "-cpu-used", "5", "-row-mt", "1"]
+      : ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-b:v", "0", "-crf", crf, "-row-mt", "1"];
   await runFfmpeg([
     ...inputArgs(request),
-    "-vf",
-    "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-    "-c:v",
-    "libvpx-vp9",
-    "-pix_fmt",
-    "yuv420p",
-    "-b:v",
-    "0",
-    "-crf",
-    crf,
-    "-row-mt",
-    "1",
+    ...audio.inputs,
+    ...(audio.filter
+      ? ["-filter_complex", `[0:v]scale=trunc(iw/2)*2:trunc(ih/2)*2[vout];${audio.filter}`, "-map", "[vout]", "-map", "[aout]"]
+      : ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]),
+    ...codecArgs,
+    ...(audio.filter ? ["-c:a", "libopus", "-b:a", "128k", "-ar", "48000"] : ["-an"]),
+    ...frameCap(request),
     file,
-  ]);
+  ], { timeoutMs: request.ffmpegTimeoutMs });
 }
 
 async function encodeApng(request: EncodeRequest, file: string): Promise<void> {
@@ -155,6 +192,7 @@ async function encodeApng(request: EncodeRequest, file: string): Promise<void> {
     "rgba",
     "-plays",
     "0",
+    ...frameCap(request),
     file,
   ]);
 }
@@ -173,6 +211,7 @@ async function encodeWebp(request: EncodeRequest, file: string): Promise<void> {
     "-loop",
     "0",
     "-an",
+    ...frameCap(request),
     file,
   ]);
 }

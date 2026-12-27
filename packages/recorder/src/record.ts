@@ -1,7 +1,8 @@
 import { access, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import type { BrowserContext, Locator, Page } from "playwright";
+import { devices, type BrowserContext, type Locator, type Page } from "playwright";
 import {
+  DEVICE_PRESETS,
   TapeError,
   effectiveColorScheme,
   parseTarget,
@@ -108,13 +109,7 @@ async function capture(
   let url = "";
   try {
     const scheme = config.colorScheme ?? effectiveColorScheme(config);
-    const context = await browser.newContext({
-      viewport: { width: config.width, height: config.height },
-      deviceScaleFactor: config.scale,
-      colorScheme: scheme === "no-preference" ? "light" : scheme,
-      locale: playwrightLocale(config.locale),
-      reducedMotion: "reduce",
-    });
+    const context = await browser.newContext(deviceContextOptions(config, scheme));
     await context.addInitScript(() => {
       const install = () => {
         if (document.getElementById("rolltape-deterministic")) return;
@@ -307,6 +302,8 @@ async function capture(
           break;
         case "sleep":
         case "caption":
+        case "chapter":
+          // Chapters are timeline marks; they capture no state.
           break;
         default:
           break;
@@ -420,4 +417,41 @@ async function installMock(
       await route.fulfill({ status: action.status, contentType: "application/json", body });
     }
   });
+}
+
+/**
+ * Browser context options for a tape. With `Set Device`, the mobile user
+ * agent, touch, and isMobile come from Playwright's `devices` entry for
+ * the preset; viewport and density stay the tape's (the preset filled
+ * them in during validation, explicit Set Width/Height/Scale win).
+ */
+export function deviceContextOptions(
+  config: Pick<TapeConfig, "width" | "height" | "scale" | "locale" | "device">,
+  scheme: string,
+): {
+  viewport: { width: number; height: number };
+  deviceScaleFactor: number;
+  colorScheme: "light" | "dark";
+  locale: string;
+  reducedMotion: "reduce";
+  userAgent?: string;
+  hasTouch?: boolean;
+  isMobile?: boolean;
+} {
+  const options: ReturnType<typeof deviceContextOptions> = {
+    viewport: { width: config.width, height: config.height },
+    deviceScaleFactor: config.scale,
+    colorScheme: scheme === "dark" ? "dark" : "light",
+    locale: playwrightLocale(config.locale),
+    reducedMotion: "reduce",
+  };
+  if (config.device) {
+    const preset = devices[DEVICE_PRESETS[config.device].playwrightDevice];
+    if (preset) {
+      options.userAgent = preset.userAgent;
+      options.hasTouch = preset.hasTouch;
+      options.isMobile = preset.isMobile;
+    }
+  }
+  return options;
 }

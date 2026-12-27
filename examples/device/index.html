@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Device demo</title>
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; }
+      main { padding: 72px 28px 32px; }
+      h1 { font-size: 34px; margin: 0 0 12px; }
+      p { color: #cbd5e1; line-height: 1.55; }
+      button { margin-top: 20px; background: #f59e0b; border: 0; border-radius: 14px; padding: 14px 22px; font-size: 17px; font-weight: 700; }
+      input { margin-top: 18px; width: 100%; box-sizing: border-box; border-radius: 12px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; padding: 13px 14px; font-size: 16px; }
+      #status { margin-top: 18px; font-weight: 600; color: #fbbf24; min-height: 24px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Mobile first</h1>
+      <p>Recorded with a real mobile user agent and touch, framed as a phone.</p>
+      <input id="name" placeholder="Your name" />
+      <button id="save">Save</button>
+      <div id="status"></div>
+    </main>
+    <script>
+      document.getElementById("save").addEventListener("click", () => {
+        const name = document.getElementById("name").value || "there";
+        document.getElementById("status").textContent = "Saved, " + name + "!";
+      });
+    </script>
+  </body>
+</html>

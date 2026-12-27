@@ -1,4 +1,4 @@
-import type { CaptionMark } from "@rolltape/core";
+import type { CaptionMark, ChapterMark } from "@rolltape/core";
 
 export interface CaptionCue {
   startMs: number;
@@ -46,12 +46,46 @@ export function renderSrt(captions: readonly CaptionMark[]): string {
     .join("\n\n")}\n`;
 }
 
-export function renderVtt(captions: readonly CaptionMark[]): string {
+export interface ChapterCue {
+  startMs: number;
+  endMs: number;
+  name: string;
+}
+
+/** Chapter cues: each chapter runs to the next chapter or the video end. */
+export function chapterCues(chapters: readonly ChapterMark[], durationMs: number): ChapterCue[] {
+  const sorted = [...chapters].sort((a, b) => a.t - b.t);
+  return sorted.map((chapter, index) => ({
+    startMs: chapter.t,
+    endMs: Math.max(chapter.t + 1, sorted[index + 1]?.t ?? durationMs),
+    name: chapter.name,
+  }));
+}
+
+/**
+ * WebVTT sidecar: caption cues, plus chapter cues (with `chapter-N`
+ * identifiers) when the tape declares chapters. Chapter times already
+ * include any title-card offset from the timeline.
+ */
+export function renderVtt(
+  captions: readonly CaptionMark[],
+  chapters: readonly ChapterMark[] = [],
+  durationMs = 0,
+): string {
   const cues = captionCues(captions);
+  const chapterList = chapterCues(chapters, durationMs);
   const escape = (text: string) =>
     text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  if (cues.length === 0) return "WEBVTT\n";
-  return `WEBVTT\n\n${cues
-    .map((cue) => `${timestamp(cue.startMs, ".")} --> ${timestamp(cue.endMs, ".")}\n${escape(cue.text)}`)
-    .join("\n\n")}\n`;
+  if (cues.length === 0 && chapterList.length === 0) return "WEBVTT\n";
+  const blocks: { startMs: number; text: string }[] = [
+    ...cues.map((cue) => ({
+      startMs: cue.startMs,
+      text: `${timestamp(cue.startMs, ".")} --> ${timestamp(cue.endMs, ".")}\n${escape(cue.text)}`,
+    })),
+    ...chapterList.map((cue, index) => ({
+      startMs: cue.startMs,
+      text: `chapter-${index + 1}\n${timestamp(cue.startMs, ".")} --> ${timestamp(cue.endMs, ".")}\n${escape(cue.name)}`,
+    })),
+  ].sort((a, b) => a.startMs - b.startMs);
+  return `WEBVTT\n\n${blocks.map((block) => block.text).join("\n\n")}\n`;
 }

@@ -95,6 +95,16 @@ function parseLine(line: string, lineNo: number, file: string, source: string): 
       return parseMock(rest, loc, file, source);
     case "MockHar":
       return parseMockHar(rest, loc, file, source);
+    case "TitleCard":
+      return parseCard("titleCard", "TitleCard", rest, loc, file, source);
+    case "OutroCard":
+      return parseCard("outroCard", "OutroCard", rest, loc, file, source);
+    case "Chapter":
+      return parseChapter(rest, loc, file, source);
+    case "Audio":
+      return parseAudio(rest, loc, file, source);
+    case "Compare":
+      return parseCompare(rest, loc, file, source);
     default:
       fail(`unknown command '${canonical}'.`, file, lineNo, first.column, source);
   }
@@ -473,4 +483,95 @@ function parseMockHar(rest: Token[], loc: { line: number; column: number }, file
     fail("MockHar needs one HAR file, for example MockHar fixtures/session.har.", file, loc.line, loc.column, source);
   }
   return { type: "mockHar", file: rest[0]!.value, loc };
+}
+
+function parseCard(
+  type: "titleCard" | "outroCard",
+  name: string,
+  rest: Token[],
+  loc: { line: number; column: number },
+  file: string,
+  source: string,
+): Statement {
+  if (rest.length === 0) {
+    fail(`${name} needs a title, for example ${name} "Launch day" "What is new" 2s.`, file, loc.line, loc.column, source);
+  }
+  let body = rest;
+  let durationMs = 2000;
+  const last = rest[rest.length - 1]!;
+  if (last.type === "duration" && last.ms !== undefined && rest.length >= 2) {
+    durationMs = last.ms;
+    body = rest.slice(0, -1);
+  }
+  if (body.length > 2) {
+    fail(`${name} takes a title, an optional subtitle, and an optional duration. Quote text that contains spaces.`, file, loc.line, body[2]!.column, source);
+  }
+  const title = body[0]!.value;
+  if (!title.trim()) fail(`${name} title must not be empty.`, file, loc.line, body[0]!.column, source);
+  const subtitle = body[1]?.value;
+  return subtitle !== undefined
+    ? { type, title, subtitle, durationMs, loc }
+    : { type, title, durationMs, loc };
+}
+
+function parseChapter(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  if (rest.length === 0) fail('Chapter needs a name, for example Chapter "Checkout".', file, loc.line, loc.column, source);
+  const name = rest.map((token) => token.value).join(" ");
+  if (!name.trim()) fail("Chapter name must not be empty.", file, loc.line, loc.column, source);
+  return { type: "chapter", name, loc };
+}
+
+function parseAudio(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  const first = rest[0];
+  if (!first) {
+    fail("Audio needs a file, for example Audio music.mp3 volume=0.3 fade=1s.", file, loc.line, loc.column, source);
+  }
+  let volume = 0.3;
+  let fadeMs = 1000;
+  let kind: "music" | "voice" = "music";
+  const seen = new Set<string>();
+  for (const token of rest.slice(1)) {
+    const eq = token.value.indexOf("=");
+    if (token.value === "voice" || token.value === "music") {
+      if (seen.has("kind")) fail("Audio kind is set more than once.", file, loc.line, token.column, source);
+      seen.add("kind");
+      kind = token.value;
+      continue;
+    }
+    if (eq <= 0) {
+      fail(
+        `unexpected Audio argument '${token.value}'. Use volume=0.3, fade=1s, or kind=voice.`,
+        file,
+        loc.line,
+        token.column,
+        source,
+      );
+    }
+    const key = token.value.slice(0, eq).toLowerCase();
+    const value = token.value.slice(eq + 1);
+    if (seen.has(key)) fail(`Audio ${key}= is set more than once.`, file, loc.line, token.column, source);
+    seen.add(key);
+    if (key === "volume") {
+      const parsed = Number(value);
+      if (!Number.isFinite(parsed)) fail(`Audio volume must be a number, for example volume=0.3. Got '${value}'.`, file, loc.line, token.column, source);
+      volume = parsed;
+    } else if (key === "fade") {
+      fadeMs = parseDuration(value, { line: loc.line, column: token.column }, file, source);
+    } else if (key === "kind") {
+      if (value !== "music" && value !== "voice") {
+        fail(`Audio kind must be music or voice. Got '${value}'.`, file, loc.line, token.column, source);
+      }
+      kind = value;
+    } else {
+      fail(`unknown Audio option '${key}'. Use volume=, fade=, or kind=.`, file, loc.line, token.column, source);
+    }
+  }
+  return { type: "audio", file: first.value, volume, fadeMs, kind, loc };
+}
+
+function parseCompare(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  if (rest.length !== 1) {
+    fail("Compare needs one before file, for example Compare before.png (or a .tape).", file, loc.line, rest[1]?.column ?? loc.column, source);
+  }
+  return { type: "compare", file: rest[0]!.value, loc };
 }

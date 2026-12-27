@@ -2,11 +2,16 @@ import type {
   Action,
   AspectName,
   AspectPreset,
+  AudioTrack,
   CaptionStyleName,
+  CardSpec,
   ColorSchemeName,
+  CompareMode,
+  DeviceName,
   CursorStyle,
   OutputFormat,
   OutputSpec,
+  MotionName,
   QualityName,
   SetStatement,
   Statement,
@@ -17,7 +22,7 @@ import type {
   WebmCodecName,
   WindowFrameName,
 } from "./ast.js";
-import { DEFAULTS, MAX_ACTION_MS, MAX_TAPE_MS } from "./ast.js";
+import { DEFAULTS, DEVICE_PRESETS, MAX_ACTION_MS, MAX_TAPE_MS } from "./ast.js";
 import { TapeError, TapeValidationError } from "./errors.js";
 import { parseBoolean, parseBytes, parseNumber } from "./units.js";
 
@@ -81,6 +86,23 @@ export function validateTape(doc: TapeDocument): TapeConfig {
   let aspects: AspectPreset[] = [];
   let font: string | undefined;
   let fontLoc: { line: number; column: number } | undefined;
+  let device: DeviceName | undefined;
+  let statusBar = DEFAULTS.statusBar;
+  let sound = DEFAULTS.sound;
+  let motion: MotionName = DEFAULTS.motion;
+  let compareMode: CompareMode = DEFAULTS.compareMode;
+  let followCursor = DEFAULTS.followCursor;
+  let titleCard: CardSpec | undefined;
+  let outroCard: CardSpec | undefined;
+  const audio: AudioTrack[] = [];
+  let compare: { file: string; loc: { line: number; column: number } } | undefined;
+  // Explicitness, so Set Device only fills in what the tape did not choose.
+  let widthExplicit = false;
+  let heightExplicit = false;
+  let frameExplicit = false;
+  let scaleExplicit = false;
+  let cursorExplicit = false;
+  let paddingExplicit = false;
   const outputs: OutputSpec[] = [];
   const actions: Action[] = [];
   const masks: string[] = [];
@@ -116,9 +138,11 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             issue,
             setWidth: (value) => {
               width = value;
+              widthExplicit = true;
             },
             setHeight: (value) => {
               height = value;
+              heightExplicit = true;
             },
             setFps: (value) => {
               fps = value;
@@ -132,12 +156,15 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             },
             setPadding: (value) => {
               padding = value;
+              paddingExplicit = true;
             },
             setWindowFrame: (value) => {
               windowFrame = value;
+              frameExplicit = true;
             },
             setCursor: (value) => {
               cursor = value;
+              cursorExplicit = true;
             },
             setAutoZoom: (value) => {
               autoZoom = value;
@@ -147,6 +174,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             },
             setScale: (value) => {
               scale = value;
+              scaleExplicit = true;
             },
             setLocale: (value) => {
               locale = value;
@@ -185,6 +213,24 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             setFont: (value, loc) => {
               font = value;
               fontLoc = loc;
+            },
+            setDevice: (value) => {
+              device = value;
+            },
+            setStatusBar: (value) => {
+              statusBar = value;
+            },
+            setSound: (value) => {
+              sound = value;
+            },
+            setMotion: (value) => {
+              motion = value;
+            },
+            setCompareMode: (value) => {
+              compareMode = value;
+            },
+            setFollowCursor: (value) => {
+              followCursor = value;
             },
           });
           break;
@@ -365,6 +411,49 @@ export function validateTape(doc: TapeDocument): TapeConfig {
           }
           actions.push({ kind: "mockHar", file: statement.file, loc: statement.loc });
           break;
+        case "titleCard":
+        case "outroCard": {
+          const label = statement.type === "titleCard" ? "TitleCard" : "OutroCard";
+          if (statement.durationMs <= 0 || statement.durationMs > MAX_ACTION_MS) {
+            issue(`${label} duration must be between 1ms and 30s.`, statement.loc.line, statement.loc.column);
+          }
+          const card: CardSpec = { title: statement.title, durationMs: statement.durationMs, loc: statement.loc };
+          if (statement.subtitle !== undefined) card.subtitle = statement.subtitle;
+          if (statement.type === "titleCard") {
+            if (titleCard) issue("TitleCard is declared more than once.", statement.loc.line, statement.loc.column);
+            else titleCard = card;
+          } else {
+            if (outroCard) issue("OutroCard is declared more than once.", statement.loc.line, statement.loc.column);
+            else outroCard = card;
+          }
+          break;
+        }
+        case "chapter":
+          actions.push({ kind: "chapter", name: statement.name, loc: statement.loc });
+          break;
+        case "audio": {
+          if (!statement.file.trim()) issue("Audio needs a file path.", statement.loc.line, statement.loc.column);
+          if (statement.volume < 0 || statement.volume > 2) {
+            issue("Audio volume must be between 0 and 2.", statement.loc.line, statement.loc.column);
+          }
+          if (statement.fadeMs < 0 || statement.fadeMs > MAX_ACTION_MS) {
+            issue("Audio fade must be between 0ms and 30s.", statement.loc.line, statement.loc.column);
+          }
+          audio.push({
+            file: statement.file,
+            volume: statement.volume,
+            fadeMs: statement.fadeMs,
+            kind: statement.kind,
+            loc: statement.loc,
+          });
+          break;
+        }
+        case "compare": {
+          if (!statement.file.trim()) issue("Compare needs a before file.", statement.loc.line, statement.loc.column);
+          if (compare) issue("Compare is declared more than once.", statement.loc.line, statement.loc.column);
+          else compare = { file: statement.file, loc: statement.loc };
+          break;
+        }
         case "variant":
           for (const dimension of statement.dimensions) {
             const name = dimension.name.toLowerCase();
@@ -402,7 +491,20 @@ export function validateTape(doc: TapeDocument): TapeConfig {
     issue("tape must contain a Goto URL.", 1, 1);
   }
 
-  const estimated = estimateDuration(actions);
+  // Set Device fills in viewport, frame, density, padding, and cursor
+  // only where the tape did not choose explicitly (any Set order).
+  if (device) {
+    const preset = DEVICE_PRESETS[device];
+    if (!widthExplicit) width = preset.width;
+    if (!heightExplicit) height = preset.height;
+    if (!frameExplicit) windowFrame = preset.frame;
+    if (!scaleExplicit) scale = preset.scale;
+    if (!paddingExplicit) padding = 48;
+    if (!cursorExplicit) cursor = "none";
+  }
+
+  const estimated =
+    estimateDuration(actions) + (titleCard?.durationMs ?? 0) + (outroCard?.durationMs ?? 0);
   if (estimated > MAX_TAPE_MS) {
     issue(`tape is about ${Math.round(estimated / 1000)}s, which is over the ${MAX_TAPE_MS / 1000}s limit.`, 1, 1);
   }
@@ -437,11 +539,21 @@ export function validateTape(doc: TapeDocument): TapeConfig {
     webpQuality,
     aspect,
     aspects,
+    statusBar,
+    sound,
+    motion,
+    compareMode,
+    followCursor,
+    audio,
     outputs,
     actions,
     masks,
     variants,
   };
+  if (device) config.device = device;
+  if (titleCard) config.titleCard = titleCard;
+  if (outroCard) config.outroCard = outroCard;
+  if (compare) config.compare = compare;
   if (font !== undefined) {
     config.font = font;
     if (fontLoc) config.fontLoc = fontLoc;
@@ -478,6 +590,12 @@ function applySet(
     setAspect: (value: AspectName) => void;
     setAspects: (value: AspectPreset[]) => void;
     setFont: (value: string, loc: { line: number; column: number }) => void;
+    setDevice: (value: DeviceName) => void;
+    setStatusBar: (value: boolean) => void;
+    setSound: (value: boolean) => void;
+    setMotion: (value: MotionName) => void;
+    setCompareMode: (value: CompareMode) => void;
+    setFollowCursor: (value: boolean) => void;
   },
 ): void {
   const { key, value, loc } = statement;
@@ -529,7 +647,7 @@ function applySet(
     }
     case "WindowFrame": {
       const frame = normalizeFrame(value);
-      if (!frame) bad("WindowFrame must be macos, browser, or none.");
+      if (!frame) bad("WindowFrame must be macos, browser, none, iphone, android, or tablet.");
       else sinks.setWindowFrame(frame);
       break;
     }
@@ -655,6 +773,42 @@ function applySet(
       else sinks.setFont(font, loc);
       break;
     }
+    case "Device": {
+      const name = value.trim().toLowerCase().replace(/[\s_]+/g, "-");
+      if (name === "iphone-15" || name === "pixel-8" || name === "ipad") sinks.setDevice(name);
+      else bad("Device must be iphone-15, pixel-8, or ipad.");
+      break;
+    }
+    case "StatusBar": {
+      const flag = parseBoolean(value);
+      if (flag === null) bad("StatusBar must be true or false.");
+      else sinks.setStatusBar(flag);
+      break;
+    }
+    case "Sound": {
+      const flag = parseBoolean(value);
+      if (flag === null) bad("Sound must be on or off (true or false also work).");
+      else sinks.setSound(flag);
+      break;
+    }
+    case "Motion": {
+      const name = value.trim().toLowerCase();
+      if (name === "smooth" || name === "spring") sinks.setMotion(name);
+      else bad("Motion must be smooth or spring.");
+      break;
+    }
+    case "Compare": {
+      const name = value.trim().toLowerCase();
+      if (name === "split" || name === "slider") sinks.setCompareMode(name);
+      else bad("Compare must be split or slider.");
+      break;
+    }
+    case "FollowCursor": {
+      const flag = parseBoolean(value);
+      if (flag === null) bad("FollowCursor must be true or false.");
+      else sinks.setFollowCursor(flag);
+      break;
+    }
     default:
       bad(`unknown setting '${key}'.`);
   }
@@ -701,12 +855,20 @@ export function isBackground(value: string): boolean {
   return false;
 }
 
-function normalizeFrame(value: string): WindowFrameName | null {
+export function normalizeFrame(value: string): WindowFrameName | null {
   const text = value.trim().toLowerCase();
   if (text === "macos" || text === "mac" || text === "osx") return "macos";
   if (text === "browser" || text === "chrome") return "browser";
   if (text === "none" || text === "off") return "none";
+  if (text === "iphone" || text === "ios") return "iphone";
+  if (text === "android" || text === "pixel") return "android";
+  if (text === "tablet" || text === "ipad") return "tablet";
   return null;
+}
+
+/** True for the device frames (bezel + rounded screen), not window chrome. */
+export function isDeviceFrame(frame: WindowFrameName): boolean {
+  return frame === "iphone" || frame === "android" || frame === "tablet";
 }
 
 export function normalizeKey(raw: string): string {
@@ -823,13 +985,17 @@ export function tapeFileRefLabel(kind: TapeFileRef["kind"]): string {
       return "MockHar file";
     case "font":
       return "Set Font file";
+    case "audio":
+      return "Audio file";
+    case "compare":
+      return "Compare file";
   }
 }
 
 export interface TapeFileRef {
   /** Path as written in the tape, relative to the tape file. */
   file: string;
-  kind: "upload" | "mock" | "mockHar" | "font";
+  kind: "upload" | "mock" | "mockHar" | "font" | "audio" | "compare";
   loc: { line: number; column: number };
 }
 
@@ -849,6 +1015,12 @@ export function tapeFileRefs(config: TapeConfig): TapeFileRef[] {
     } else if (action.kind === "mockHar") {
       refs.push({ file: action.file, kind: "mockHar", loc: action.loc });
     }
+  }
+  for (const track of config.audio ?? []) {
+    refs.push({ file: track.file, kind: "audio", loc: track.loc });
+  }
+  if (config.compare) {
+    refs.push({ file: config.compare.file, kind: "compare", loc: config.compare.loc });
   }
   if (config.font && isFontFile(config.font)) {
     refs.push({ file: config.font, kind: "font", loc: config.fontLoc ?? { line: 1, column: 1 } });

@@ -30,6 +30,11 @@ const COMMAND_SET = new Set([
   "Upload",
   "Mock",
   "MockHar",
+  "TitleCard",
+  "OutroCard",
+  "Chapter",
+  "Audio",
+  "Compare",
 ]);
 
 /**

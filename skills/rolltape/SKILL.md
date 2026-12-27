@@ -52,6 +52,10 @@ Sleep 800ms
 - `Mock POST "**/api/convert/**" 200 fixtures/convert.json` stubs an API deterministically (inline JSON and `delay=250ms` also work; `MockHar fixtures/session.har` replays a HAR). Declare mocks before `Goto` to stub from navigation. Fixtures must never contain real tokens.
 - `Set Font fonts/Display.ttf` (or an installed family) styles captions, title, key badges, and watermark, with script fallbacks kept. Changing it does not re-record.
 - While iterating, `rolltape demo.tape --watch` re-renders on every tape edit and previews the latest output locally.
+- Devices: `Set Device iphone-15|pixel-8|ipad` presets viewport, device frame, and mobile UA/touch; or `Set WindowFrame iphone|android|tablet` for the frame alone (`Set StatusBar false` hides the status bar).
+- Cards/chapters: `TitleCard "Hi" "Sub" 2s`, `OutroCard "Bye"`, `Chapter "Intro"` (MP4 metadata + VTT chapter cues).
+- Audio: `Set Sound on` for click/keystroke SFX; `Audio music.mp3 volume=0.3 fade=1s` and `Audio voice.wav kind=voice` for music/voiceover (MP4 AAC, WebM Opus; GIF/WebP/APNG ignore it). Paths stay inside the tape directory.
+- Camera/compare: `Set Motion spring` (critically damped; `smooth` is the default), `Set FollowCursor true`, and `Compare before.png` with `Set Compare split|slider` for before/after.
 
 ## Variants
 

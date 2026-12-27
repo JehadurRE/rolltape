@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Device frames and presets. `Set WindowFrame iphone|android|tablet` draws a bezel, rounded screen, dynamic island (iPhone) or camera hole (Android/tablet), optional status bar (`Set StatusBar`), home indicator, and side buttons; `macos|browser|none` are unchanged. `Set Device iphone-15|pixel-8|ipad` presets the viewport (393×852 / 412×915 / 810×1080), matching frame, capture density, and Playwright mobile user agent/touch/`isMobile` in the recorder. Explicit `Width`/`Height`/`Scale`/`WindowFrame`/`Cursor`/`Padding` still win.
+- Title/outro cards and chapters. `TitleCard "<title>" ["<subtitle>"] [duration]`, `OutroCard ...`, and `Chapter "<name>"`. Cards are composited on the backdrop with the caption font stack (bundled Noto Sans Bengali, so Bangla titles do not tofu) and sit on the virtual clock: the title card offsets every mark, the outro extends the duration. Chapters are emitted as MP4 chapter metadata (ffmetadata via `-map_metadata`) and as `chapter-N` cues in the `.vtt` sidecar, with title-card time included.
+- Audio engine. `Set Sound on` mixes subtle click/keystroke SFX at click and typed-character timestamps; the WAVs under `packages/encoder/assets/sfx` are procedurally generated (CC0, documented there) and ship in the CLI tarball beside `dist/fonts`. `Audio <file> [volume=0.3] [fade=1s] [kind=music|voice]` adds music/voiceover, resolved through tape path confinement (`--allow-outside-paths` honored); music ducks under voice with `sidechaincompress`, `afade` handles fades, `loudnorm` targets about -16 LUFS. MP4 encodes AAC, WebM encodes Opus, GIF/WebP/APNG/PNG ignore audio. Encoded outputs are cached (`.rolltape/encoded`): audio edits invalidate the encode without re-recording or re-compositing visual frames.
+- Spring camera and Compare. `Set Motion smooth|spring` (default `smooth`, unchanged) selects a critically damped spring camera; `Set FollowCursor true` keeps the zoomed camera on the cursor. `Compare <before>` with `Set Compare split|slider` renders a before image (or a `.tape` recorded for its last frame) beside the recording, fixed split or animated divider, under the same path confinement.
+- Example: `examples/device/` (device frame, Bangla title card, chapters, sound, music, compare, spring camera in one tape).
+
 ## 0.4.0
 
 ### Added

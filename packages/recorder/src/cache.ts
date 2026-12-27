@@ -28,6 +28,11 @@ export function captureFingerprint(config: TapeConfig, options: TapePathOptions 
     locale: config.locale,
     colorScheme: config.colorScheme ?? effectiveColorScheme(config),
     masks: config.masks,
+    // Device preset changes the browser context (mobile UA, touch), so it
+    // is part of the capture. Title/outro cards, chapters, Audio, Compare,
+    // Sound, and Motion are composite/encode-only: changing them reuses
+    // the capture (audio still busts the encoded-output cache in the CLI).
+    device: config.device ?? null,
     actions: config.actions.flatMap((action): unknown[] => {
       switch (action.kind) {
         case "goto":

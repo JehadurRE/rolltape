@@ -1,19 +1,23 @@
-import { copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { compositeRecording, styleFromConfig } from "@rolltape/compositor";
 import {
+  TapeError,
   expandVariants,
   filterVariants,
   insertSuffix,
+  isFontFile,
   overrideFormats,
   parseTape,
   relocateOutputs,
+  resolveTapeFilePath,
   suffixOutputs,
   validateTape,
   type OutputFormat,
   type TapeConfig,
 } from "@rolltape/core";
-import { encodeOutputs, type EncodedFile } from "@rolltape/encoder";
+import { audioFingerprint, encodeOutputs, type AudioRequest, type EncodedFile, type SfxEvent } from "@rolltape/encoder";
 import { recordTape, withDevServer } from "@rolltape/recorder";
 
 export interface RenderOptions {
@@ -48,6 +52,8 @@ export interface RenderedFile {
 export interface RenderSummary {
   outputs: RenderedFile[];
   fromCache: boolean[];
+  /** Encoded outputs reused without re-compositing visual frames. */
+  encodedFromCache: boolean[];
   variants: string[];
 }
 
@@ -123,6 +129,7 @@ async function renderResolved(
 ): Promise<RenderSummary> {
   const outputs: RenderedFile[] = [];
   const fromCache: boolean[] = [];
+  const encodedFromCache: boolean[] = [];
   const variants: string[] = [];
   for (const item of resolved) {
     variants.push(item.label);
@@ -136,12 +143,50 @@ async function renderResolved(
       log: options.log,
     });
     fromCache.push(recorded.fromCache);
+
+    const audio = resolveAudio(item.config, recorded.timeline, options.allowOutsidePaths);
+    const compareFile = item.config.compare
+      ? resolveTapeFilePath(item.config.file, item.config.compare.file, {
+          allowOutsidePaths: options.allowOutsidePaths,
+          label: "Compare file",
+          loc: item.config.compare.loc,
+        })
+      : undefined;
+
+    // Encoded-output cache: keyed by capture + full config + audio
+    // fingerprint, so editing Audio/Sound/chapters/cards re-encodes
+    // without re-recording, and an unchanged tape skips compositing
+    // visual frames entirely. Social/aspect extras and Screenshot
+    // files take the direct path.
+    const cacheable =
+      !options.noCache &&
+      !item.config.social &&
+      item.config.aspects.length === 0 &&
+      !item.config.actions.some((action) => action.kind === "screenshot" && action.path);
+    const encodedKey = cacheable
+      ? await encodedCacheKey(item.config, recorded.hash, audio, recorded.timeline.chapters ?? [], compareFile, options)
+      : undefined;
+    if (encodedKey) {
+      const hit = await readEncodedCache(options.cacheDir, encodedKey, item.config.outputs, item.label);
+      if (hit) {
+        encodedFromCache.push(true);
+        outputs.push(...hit);
+        continue;
+      }
+    }
+    encodedFromCache.push(false);
+
+    const compareImage = compareFile
+      ? await resolveCompareImage(item.config, compareFile, options)
+      : undefined;
     const work = path.join(path.dirname(options.cacheDir), "work", `${recorded.hash}-${item.id}`);
     await rm(work, { recursive: true, force: true });
     try {
+      const style = styleFromConfig(item.config, { allowOutsidePaths: options.allowOutsidePaths });
+      if (compareImage) style.compareImage = compareImage;
       const composite = await compositeRecording({
         timeline: recorded.timeline,
-        style: styleFromConfig(item.config, { allowOutsidePaths: options.allowOutsidePaths }),
+        style,
         outDir: path.join(work, "frames"),
         social: item.config.social,
         log: options.verbose ? options.log : undefined,
@@ -152,6 +197,10 @@ async function renderResolved(
         webmCodec: item.config.webmCodec,
         webpQuality: item.config.webpQuality,
         captions: recorded.timeline.captions,
+        chapters: recorded.timeline.chapters ?? [],
+        chapterLeadIn: recorded.timeline.titleCard?.title,
+        durationMs: recorded.timeline.durationMs,
+        audio,
       };
       const encoded = await encodeOutputs({
         framesDir: composite.framesDir,
@@ -172,6 +221,9 @@ async function renderResolved(
         durationMs: recorded.timeline.durationMs,
       };
       outputs.push(...encoded.map((file) => decorate(file, meta)));
+      if (encodedKey) {
+        await writeEncodedCache(options.cacheDir, encodedKey, encoded, meta).catch(() => undefined);
+      }
 
       const social = composite.social;
       if (item.config.social && social) {
@@ -258,7 +310,163 @@ async function renderResolved(
       await rm(work, { recursive: true, force: true });
     }
   }
-  return { outputs, fromCache, variants };
+  return { outputs, fromCache, encodedFromCache, variants };
+}
+
+/** Audio tracks resolved/confined, plus SFX events when Set Sound is on. */
+function resolveAudio(
+  config: TapeConfig,
+  timeline: { clicks: { t: number }[]; typed?: { t: number }[]; keys: { t: number }[] },
+  allowOutsidePaths?: boolean,
+): AudioRequest | undefined {
+  const tracks = (config.audio ?? []).map((track) => ({
+    file: resolveTapeFilePath(config.file, track.file, {
+      allowOutsidePaths,
+      label: "Audio file",
+      loc: track.loc,
+    }),
+    volume: track.volume,
+    fadeMs: track.fadeMs,
+    kind: track.kind,
+  }));
+  const sfx: SfxEvent[] = config.sound
+    ? [
+        ...timeline.clicks.map((click) => ({ tMs: click.t, kind: "click" as const })),
+        ...(timeline.typed ?? []).map((typed) => ({ tMs: typed.t, kind: "key" as const })),
+        ...timeline.keys.map((key) => ({ tMs: key.t, kind: "key" as const })),
+      ]
+    : [];
+  if (tracks.length === 0 && sfx.length === 0) return undefined;
+  return { tracks, sfx };
+}
+
+/**
+ * Compare <before>: an image is used as-is; a .tape is recorded (capture
+ * cache applies) and its last captured frame is the before state.
+ */
+async function resolveCompareImage(
+  config: TapeConfig,
+  compareFile: string,
+  options: RenderOptions & { cacheDir: string },
+): Promise<string> {
+  if (/\.(png|jpe?g|webp)$/i.test(compareFile)) return compareFile;
+  if (/\.tape$/i.test(compareFile)) {
+    const source = await readFile(compareFile, "utf8");
+    const beforeConfig = validateTape(parseTape(source, compareFile));
+    const recorded = await recordTape({
+      config: beforeConfig,
+      cacheDir: options.cacheDir,
+      noCache: options.noCache,
+      allowOutsidePaths: options.allowOutsidePaths,
+      log: options.log,
+    });
+    const last = recorded.timeline.frames[recorded.timeline.frames.length - 1];
+    if (!last) throw new Error(`Compare tape ${compareFile} captured no frames.`);
+    return last.file;
+  }
+  throw new TapeError(
+    `Compare file must be a .png, .jpg, .webp image or a .tape. Got '${config.compare?.file}'.`,
+    {
+      file: config.file,
+      line: config.compare?.loc.line ?? 1,
+      column: config.compare?.loc.column ?? 1,
+    },
+  );
+}
+
+async function fileHash(file: string | undefined): Promise<string> {
+  if (!file) return "";
+  try {
+    return createHash("sha256").update(await readFile(file)).digest("hex").slice(0, 24);
+  } catch {
+    return "missing";
+  }
+}
+
+async function encodedCacheKey(
+  config: TapeConfig,
+  captureHash: string,
+  audio: AudioRequest | undefined,
+  chapters: readonly { t: number; name: string }[],
+  compareFile: string | undefined,
+  options: RenderOptions & { cacheDir: string },
+): Promise<string> {
+  const { outputs: _outputs, file: _file, ...rest } = config;
+  const fontFile =
+    config.font && isFontFile(config.font)
+      ? resolveTapeFilePath(config.file, config.font, {
+          allowOutsidePaths: options.allowOutsidePaths,
+          label: "Set Font file",
+          loc: config.fontLoc,
+        })
+      : undefined;
+  const material = {
+    // Bump when compositor/encoder output changes, so an upgraded
+    // rolltape never serves stale encoded outputs from .rolltape.
+    v: 2,
+    captureHash,
+    config: rest,
+    formats: config.outputs.map((output) => output.format),
+    maxSize: options.maxSize ?? null,
+    audio: audioFingerprint(audio, chapters),
+    compare: await fileHash(compareFile),
+    font: await fileHash(fontFile),
+  };
+  return createHash("sha256").update(JSON.stringify(material)).digest("hex").slice(0, 24);
+}
+
+interface EncodedCacheMeta {
+  meta: FrameMeta;
+  outputs: { format: OutputFormat; bytes: number; withinBudget?: boolean }[];
+}
+
+async function readEncodedCache(
+  cacheDir: string,
+  key: string,
+  outputs: TapeConfig["outputs"],
+  variant: string,
+): Promise<RenderedFile[] | null> {
+  const dir = path.join(path.dirname(cacheDir), "encoded", key);
+  try {
+    const meta = JSON.parse(await readFile(path.join(dir, "meta.json"), "utf8")) as EncodedCacheMeta;
+    if (meta.outputs.length !== outputs.length) return null;
+    const rendered: RenderedFile[] = [];
+    for (let index = 0; index < outputs.length; index++) {
+      const cached = meta.outputs[index]!;
+      if (cached.format !== outputs[index]!.format) return null;
+      const destination = outputs[index]!.file;
+      await mkdir(path.dirname(path.resolve(destination)), { recursive: true });
+      await copyFile(path.join(dir, `${index}.${cached.format}`), destination);
+      const file: EncodedFile = { file: destination, format: cached.format, bytes: cached.bytes };
+      if (cached.withinBudget !== undefined) file.withinBudget = cached.withinBudget;
+      rendered.push(decorate(file, { ...meta.meta, variant }));
+    }
+    return rendered;
+  } catch {
+    return null;
+  }
+}
+
+async function writeEncodedCache(
+  cacheDir: string,
+  key: string,
+  encoded: EncodedFile[],
+  meta: FrameMeta,
+): Promise<void> {
+  const dir = path.join(path.dirname(cacheDir), "encoded", key);
+  await mkdir(dir, { recursive: true });
+  for (let index = 0; index < encoded.length; index++) {
+    await copyFile(encoded[index]!.file, path.join(dir, `${index}.${encoded[index]!.format}`));
+  }
+  const stored: EncodedCacheMeta = {
+    meta,
+    outputs: encoded.map((file) => ({
+      format: file.format,
+      bytes: file.bytes,
+      ...(file.withinBudget !== undefined ? { withinBudget: file.withinBudget } : {}),
+    })),
+  };
+  await writeFile(path.join(dir, "meta.json"), `${JSON.stringify(stored, null, 2)}\n`);
 }
 
 function nearestFrame(time: number, fps: number, frameCount: number, duration: number): number {
