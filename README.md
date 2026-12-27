@@ -45,7 +45,24 @@ Caption "The chart follows the name" 2.15s
 
 The real cursor is never recorded. Timing lives on a virtual clock, so a new background, caption, highlight, or zoom re-composites from cached frames. Capture is retina by default (`Set Scale 2`); `Set Scale 1` writes CSS-pixel output and `Set Scale 3` goes denser still.
 
-One recording can write every format a launch needs — GIF, MP4 (H.264 High profile, faststart), WebM (VP9 or AV1), animated WebP, APNG, a PNG poster, `.srt`/`.vtt` caption sidecars, and a self-contained interactive `.html` embed player — at the native size or on 16:9, 1:1, 9:16, and 4:3 canvases. Tapes can also `Upload` a file into a hidden file input and `Mock` API responses, so demos record deterministically offline and in CI. See [`examples/upload/`](examples/upload/), [`examples/mock/`](examples/mock/), and [`examples/formats/`](examples/formats/). Device frames (`Set Device iphone-15`), title/outro cards, chapters, click/keystroke sound, music/voiceover mixing, a spring camera, and before/after `Compare` are in [`examples/device/`](examples/device/).
+## One recording, every output a launch needs
+
+The same `.tape` recording renders to all of these — no re-recording per format:
+
+| Output | Details |
+| --- | --- |
+| **MP4** | H.264 High profile, `yuv420p`, `+faststart` streaming; AAC audio and chapter metadata when the tape declares them. `Set Quality draft\|standard\|high` picks the CRF. |
+| **WebM** | VP9 by default, AV1 with `Set WebmCodec av1` (smaller, slower); Opus audio when declared. |
+| **GIF** | Two-pass palette with a colour/fps/width ladder that fits `Set MaxSize` — made for READMEs and pull request comments. |
+| **Animated WebP / APNG** | Retina-density WebP at `Set WebpQuality`; looping APNG for places that reject GIF/WebP but render PNG. Plus a PNG poster frame. |
+| **Interactive HTML player** | `Output demo.html` writes one self-contained file (zero external dependencies, works from `file://`): embedded MP4 + poster, chapter scrubber, captions toggle, click hotspots with seek-on-click, 0.75x–2x speed, fullscreen, keyboard controls. |
+| **Any canvas** | Native size, or exact 16:9 (1920×1080), 1:1 (1080×1080), 9:16 (1080×1920), and 4:3 (1440×1080) via `Set Aspect` — or several at once with `Set Aspects 16:9,1:1,9:16`. |
+| **Subtitles** | `.srt` and `.vtt` caption sidecars with the burned-in timing; the `.vtt` also carries `chapter-N` cues from `Chapter` marks. |
+| **Audio** | `Audio` mixes music/voiceover with fades, music ducked under voice (`sidechaincompress`), loudness-normalised to about −16 LUFS; `Set Sound on` adds click/keystroke SFX at the real timestamps. |
+| **Before/after Compare** | `Compare <before.png\|before.tape>` shows the before state beside the recording, fixed split or animated slider (`Set Compare split\|slider`), with Before/After labels. |
+| **Bangla that renders** | Captions, title cards, and key badges use a font fallback stack with bundled Noto Sans Bengali, so Bangla (and mixed Bangla/English) text shapes correctly instead of tofu — even on CI runners with no Bengali system font. |
+
+Tapes can also `Upload` a file into a hidden file input and `Mock` API responses, so demos record deterministically offline and in CI. See [`examples/upload/`](examples/upload/), [`examples/mock/`](examples/mock/), and [`examples/formats/`](examples/formats/). Device frames (`Set Device iphone-15`), title/outro cards, chapters, a spring camera, and `Compare` are in [`examples/device/`](examples/device/).
 
 ## Quick start
 
@@ -157,7 +174,7 @@ The before column embeds the baseline when that file is a GIF, PNG, WebP, or JPE
 | `out-dir` | `rolltape-out` | Directory for rendered files, relative to the workspace. |
 | `token` | `${{ github.token }}` | Token used to read the pull request and post the comment. Needs `pull-requests: write`. |
 | `comment` | `true` | Post or update the comment marked `<!-- rolltape-pr-comment -->`. |
-| `upload` | `true` | Upload rendered files, including `rolltape-manifest.json`, as a workflow artifact. |
+| `upload` | `true` | Upload rendered files, including `rolltape-manifest.json`, as a workflow artifact (`yes`/`on`/`1` also count as true). `out-dir` must be inside the workspace when this is on. |
 | `artifact-name` | `rolltape` | Name of the uploaded artifact. |
 | `threshold` | `0.001` | Changed-pixel ratio, from 0 to 1, that counts as a visual change. |
 | `baseline` | empty | Directory of previous renders to diff against. Empty compares each output with the same path on the pull request's base branch. |
@@ -370,7 +387,7 @@ rolltape mcp
 | --- | --- |
 | `--serve <cmd>` | Start a command, wait for the tape URL, record, then stop it. |
 | `--out <dir>` | Write outputs into this directory. |
-| `--format <list>` | Replace outputs, for example `gif,mp4,png,apng,srt,vtt,html`. |
+| `--format <list>` | Replace outputs, for example `gif,mp4,webm,webp,png,apng,srt,vtt,html`. |
 | `--max-size <size>` | GIF size budget for this run, for example `2MB`. Overrides `Set MaxSize`/`Set MaxGifSize`. |
 | `--no-cache` | Record again even if the raw capture is cached. |
 | `--variant <pair...>` | Render one cell of a matrix, for example `--variant theme=dark locale=bn`. |
@@ -411,6 +428,7 @@ Repos whose rolltape demo PRs are merged:
 
 - [JehadurRE/Bijoy2Unicode](https://github.com/JehadurRE/Bijoy2Unicode) — Bangla Bijoy-to-Unicode converter; live-preview and `.docx` upload demos.
 - [JehadurRE/syloti-nagri-bangla-translator](https://github.com/JehadurRE/syloti-nagri-bangla-translator) — Syloti Nagri <-> Bangla translator; mocked round-trip demo.
+- [JehadurRE/banglafix](https://github.com/JehadurRE/banglafix) — BanglaFix: paste Bijoy or messy Unicode Bangla, get clean Unicode back with a before/after diff; GIF, poster, and interactive HTML player demos.
 
 ## Contributing
 

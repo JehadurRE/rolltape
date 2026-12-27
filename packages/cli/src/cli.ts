@@ -81,11 +81,19 @@ export function buildProgram(): Command {
     .argument("<url>", "page to record")
     .requiredOption("-o, --out <file>", "tape file to write")
     .option("--headless", "record without showing the browser")
-    .option("--width <px>", "viewport width", "1280")
-    .option("--height <px>", "viewport height", "800")
+    .option("--width <px>", "viewport width (200-3840)", "1280")
+    .option("--height <px>", "viewport height (200-2160)", "800")
     .action(async (url: string, opts: { out: string; headless?: boolean; width: string; height: string }) => {
       if (!/^https?:/i.test(url) && !url.startsWith("file:")) {
         throw new Error("record needs an http(s) or file URL.");
+      }
+      const width = Number(opts.width);
+      const height = Number(opts.height);
+      if (!Number.isInteger(width) || width < 200 || width > 3840) {
+        throw new Error(`--width must be an integer from 200 to 3840. Got '${opts.width}'.`);
+      }
+      if (!Number.isInteger(height) || height < 200 || height > 2160) {
+        throw new Error(`--height must be an integer from 200 to 2160. Got '${opts.height}'.`);
       }
       console.log(`${pc.cyan("record")}  ${url}`);
       if (!opts.headless) console.log("    close the browser window when you are done.");
@@ -93,8 +101,8 @@ export function buildProgram(): Command {
         url,
         output: path.resolve(opts.out),
         headless: Boolean(opts.headless),
-        width: Number(opts.width),
-        height: Number(opts.height),
+        width,
+        height,
       });
       const lines = tape.split("\n").filter((line) => line.startsWith("Click") || line.startsWith("Type") || line.startsWith("Key")).length;
       console.log(`${pc.green("wrote")}  ${path.resolve(opts.out)}  (${lines} actions)`);
@@ -115,7 +123,7 @@ export function buildProgram(): Command {
     .argument("<file>", "tape file")
     .option("--serve <cmd>", "start a local server, record, then stop it")
     .option("--out <dir>", "directory for rendered files")
-    .option("--format <list>", "override outputs, for example gif,mp4,png,apng,srt,vtt,html")
+    .option("--format <list>", "override outputs, for example gif,mp4,webm,webp,png,apng,srt,vtt,html")
     .option("--max-size <size>", "GIF size budget, for example 2MB (overrides Set MaxSize)")
     .option("--no-cache", "re-record even when the raw capture is cached")
     .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font/Audio/Compare paths outside the tape directory (trusted local use)")
