@@ -201,6 +201,8 @@ async function renderResolved(
         chapterLeadIn: recorded.timeline.titleCard?.title,
         durationMs: recorded.timeline.durationMs,
         audio,
+        title: recorded.timeline.titleCard?.title ?? recorded.timeline.title ?? "rolltape demo",
+        theme: (item.config.theme === "light" ? "light" : "dark") as "light" | "dark",
       };
       const encoded = await encodeOutputs({
         framesDir: composite.framesDir,
@@ -211,6 +213,7 @@ async function renderResolved(
         outputs: item.config.outputs,
         posterIndex: composite.posterIndex,
         ...encodeOptions,
+        hotspots: composite.hotspots,
       });
       const meta: FrameMeta = {
         variant: item.label,
@@ -237,6 +240,7 @@ async function renderResolved(
           outputs: [{ file: socialFile, format: "mp4" }],
           posterIndex: social.posterIndex,
           ...encodeOptions,
+          hotspots: social.hotspots,
         });
         outputs.push(
           ...socialEncoded.map((file) =>
@@ -255,7 +259,7 @@ async function renderResolved(
       for (const extra of composite.aspects ?? []) {
         const suffix = extra.aspect.replace(":", "x");
         const visual = item.config.outputs.filter(
-          (output) => output.format !== "srt" && output.format !== "vtt",
+          (output) => output.format !== "srt" && output.format !== "vtt" && output.format !== "html",
         );
         const extraOutputs = visual.map((output) => {
           let file = insertSuffix(output.file, suffix);
@@ -276,6 +280,7 @@ async function renderResolved(
           outputs: extraOutputs,
           posterIndex: extra.result.posterIndex,
           ...encodeOptions,
+          hotspots: extra.result.hotspots,
         });
         outputs.push(
           ...extraEncoded.map((file) =>
@@ -403,7 +408,7 @@ async function encodedCacheKey(
   const material = {
     // Bump when compositor/encoder output changes, so an upgraded
     // rolltape never serves stale encoded outputs from .rolltape.
-    v: 2,
+    v: 3,
     captureHash,
     config: rest,
     formats: config.outputs.map((output) => output.format),

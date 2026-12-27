@@ -9,6 +9,10 @@ export interface DemoRow {
   ratio: number;
   method: DiffMethod;
   bytes: number;
+  framesCompared?: number;
+  changedFrames?: number;
+  maxRatio?: number;
+  meanRatio?: number;
   durationMs?: number;
   beforeUrl?: string;
 }
@@ -97,6 +101,14 @@ function formatDiff(row: DemoRow): string {
   if (row.method === "missing-baseline") return "no baseline";
   if (row.method === "dimensions") return "dimensions differ";
   if (row.method === "hash") return row.status === "unchanged" ? "identical" : "bytes changed";
+  if (row.method === "frames") {
+    const frames =
+      row.framesCompared !== undefined
+        ? ` · ${row.changedFrames ?? 0}/${row.framesCompared} frames`
+        : "";
+    const mean = row.meanRatio !== undefined ? ` · mean ${formatPercent(row.meanRatio)}` : "";
+    return `max ${formatPercent(row.maxRatio ?? row.ratio)}${mean}${frames}`;
+  }
   return `${formatPercent(row.ratio)} of pixels`;
 }
 

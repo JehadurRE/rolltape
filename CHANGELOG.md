@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Interactive HTML embed player. `Output demo.html` writes one self-contained file (zero external dependencies, works from `file://`): MP4 + poster embedded as data URIs, chapter scrubber with clickable markers/pills from `TitleCard`/`Chapter`, a captions toggle synced to `Caption` cues, click hotspots at their timestamps with seek-on-click, play/pause, scrub, 0.75x-2x speed, mute, fullscreen, Space/Left/Right keys, dark/light from `Set Theme`. Embedded JSON is script-escaped and user strings render via `textContent` only. `--format html` works too; aspect extras skip `.html` (the player is for the primary canvas).
+- GitHub Action visual regression by sampled frames. Byte-identical outputs keep the hash fast-path and PNGs keep pixelmatch; GIF/MP4/WebM/WebP/APNG baselines now decode evenly spaced sampled frames (ffmpeg) into raw RGBA and pixel-diff each pair against `threshold`, so a visually identical re-encode no longer reports as changed. The PR comment and `rolltape-manifest.json` report changed frames and max/mean diff; missing baselines and dimension mismatches report cleanly.
+- `rolltape init --template basic|upload|mock|mobile|social` (default `basic`, `--out`/`--force` unchanged; `upload` also writes its `sample.txt` fixture), plus the matching starter gallery in `examples/` (`basic.tape`, `upload.tape`, `mock.tape`, `mobile.tape`, `social.tape`, `examples/README.md`), each validated in tests.
+- README "Used by" lists only repos with merged rolltape demo PRs (Bijoy2Unicode, syloti-nagri-bangla-translator).
+
 ## 0.5.0
 
 ### Added

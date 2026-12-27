@@ -31,6 +31,7 @@ const CONTENT_TYPES: Record<string, string> = {
   ".apng": "image/apng",
   ".srt": "text/plain; charset=utf-8",
   ".vtt": "text/vtt; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
 };
 
 /**
@@ -171,7 +172,7 @@ function createPreviewServer(getSummary: () => RenderSummary | undefined, getVer
         const media =
           output.format === "mp4" || output.format === "webm"
             ? `<video src="/file/${index}?v=${getVersion()}" autoplay loop muted playsinline controls></video>`
-            : output.format === "srt" || output.format === "vtt"
+            : output.format === "srt" || output.format === "vtt" || output.format === "html"
               ? `<p><a href="/file/${index}?v=${getVersion()}">${name}</a></p>`
               : `<img src="/file/${index}?v=${getVersion()}" alt="${name}" />`;
         return `<figure>${media}<figcaption>${name} · ${output.width}×${output.height}</figcaption></figure>`;

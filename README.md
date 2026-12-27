@@ -45,7 +45,7 @@ Caption "The chart follows the name" 2.15s
 
 The real cursor is never recorded. Timing lives on a virtual clock, so a new background, caption, highlight, or zoom re-composites from cached frames. Capture is retina by default (`Set Scale 2`); `Set Scale 1` writes CSS-pixel output and `Set Scale 3` goes denser still.
 
-One recording can write every format a launch needs — GIF, MP4 (H.264 High profile, faststart), WebM (VP9 or AV1), animated WebP, APNG, a PNG poster, and `.srt`/`.vtt` caption sidecars — at the native size or on 16:9, 1:1, 9:16, and 4:3 canvases. Tapes can also `Upload` a file into a hidden file input and `Mock` API responses, so demos record deterministically offline and in CI. See [`examples/upload/`](examples/upload/), [`examples/mock/`](examples/mock/), and [`examples/formats/`](examples/formats/). Device frames (`Set Device iphone-15`), title/outro cards, chapters, click/keystroke sound, music/voiceover mixing, a spring camera, and before/after `Compare` are in [`examples/device/`](examples/device/).
+One recording can write every format a launch needs — GIF, MP4 (H.264 High profile, faststart), WebM (VP9 or AV1), animated WebP, APNG, a PNG poster, `.srt`/`.vtt` caption sidecars, and a self-contained interactive `.html` embed player — at the native size or on 16:9, 1:1, 9:16, and 4:3 canvases. Tapes can also `Upload` a file into a hidden file input and `Mock` API responses, so demos record deterministically offline and in CI. See [`examples/upload/`](examples/upload/), [`examples/mock/`](examples/mock/), and [`examples/formats/`](examples/formats/). Device frames (`Set Device iphone-15`), title/outro cards, chapters, click/keystroke sound, music/voiceover mixing, a spring camera, and before/after `Compare` are in [`examples/device/`](examples/device/).
 
 ## Quick start
 
@@ -55,7 +55,7 @@ npx rolltape init
 npx rolltape demo.tape --serve "npm run dev"
 ```
 
-`init` writes `demo.tape`. `--serve` starts your dev server, waits until the tape's `Goto` URL answers, records, then stops the server.
+`init` writes `demo.tape` (`--template basic|upload|mock|mobile|social` picks a starter; see [`examples/`](examples/)). `--serve` starts your dev server, waits until the tape's `Goto` URL answers, records, then stops the server.
 
 You need Node 20 or newer and a Chrome or Chromium binary. Playwright's Chromium works (`pnpm exec playwright install chromium`). `ffmpeg` is bundled through `ffmpeg-static`.
 
@@ -118,7 +118,7 @@ jobs:
   <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/pr-comment-preview.png" alt="Pull request comment preview: a rolltape comment with a changed GIF, an added PNG, and a before column" width="720" />
 </p>
 
-The picture is a rolltape render of [`examples/showcase/comment.html`](examples/showcase/comment.html). The sizes and the 7.2s duration are the hero file. GIF rows report `bytes changed` because only PNG baselines are compared pixel by pixel. PNG baselines use pixelmatch. A ratio above `threshold` (default `0.001`, 0.1% of pixels) counts as a visual change. GIF, WebM, WebP, MP4, APNG, and caption-sidecar baselines are compared by hash.
+The picture is a rolltape render of [`examples/showcase/comment.html`](examples/showcase/comment.html). The sizes and the 7.2s duration are the hero file. Diffs are visual, not byte-based: byte-identical outputs take a hash fast-path, PNGs compare pixel by pixel (pixelmatch), and GIF/MP4/WebM/WebP/APNG outputs decode evenly spaced sampled frames with ffmpeg and pixel-diff each pair. A worst-frame ratio above `threshold` (default `0.001`, 0.1% of pixels) counts as a visual change, so a re-encode that looks the same stays quiet. The comment reports max/mean diff and changed frames; caption sidecars and `.html` players compare by hash. A missing baseline or a dimension mismatch reports as added/changed without failing the run.
 
 ### Committing renders back (opt-in)
 
@@ -173,7 +173,7 @@ The action does not declare step outputs. A run leaves three things:
 - The `rolltape` artifact, kept for 14 days, when `upload` is true.
 - One pull request comment when `comment` is true and the event is a pull request. Later runs edit that comment.
 
-`rolltape-manifest.json` has `version`, `sha`, `threshold`, `tapes`, `failures`, and `outputs`. Each output records `tape`, `file`, `format`, `bytes`, `sha256`, and `diff` (`status`, `ratio`, `method`, and pixel counts when the comparison was pixel-based). When the render reports them, it also records `frames`, `fps`, `width`, `height`, `durationMs`, and `variant`.
+`rolltape-manifest.json` has `version`, `sha`, `threshold`, `tapes`, `failures`, and `outputs`. Each output records `tape`, `file`, `format`, `bytes`, `sha256`, and `diff` (`status`, `ratio`, `method`, pixel counts for PNGs, and `framesCompared`/`changedFrames`/`maxRatio`/`meanRatio` for sampled-frame diffs). When the render reports them, it also records `frames`, `fps`, `width`, `height`, `durationMs`, and `variant`.
 
 ## MCP and the agent skill
 
@@ -228,7 +228,7 @@ flowchart LR
   recorder --> cache["Raw PNG states and timeline"]
   cache --> compositor["Compositor"]
   compositor --> encoder["Encoder"]
-  encoder --> files["GIF, MP4, WebM, WebP, APNG, PNG, SRT, VTT"]
+  encoder --> files["GIF, MP4, WebM, WebP, APNG, PNG, SRT, VTT, HTML"]
 ```
 
 The recorder captures the page without a cursor. The compositor draws the backdrop, window chrome, cubic-bezier cursor, click ripples, zoom, captions, and the optional `made with rolltape` mark. The encoder writes the files.
@@ -247,7 +247,7 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 
 | Command | Syntax | What it does |
 | --- | --- | --- |
-| `Output` | `Output <file> [file...]` | Files to write, one recording for all of them. The extension picks the format: `.gif`, `.mp4`, `.webm`, `.webp`, `.png`, `.apng`, plus `.srt` and `.vtt` caption sidecars. |
+| `Output` | `Output <file> [file...]` | Files to write, one recording for all of them. The extension picks the format: `.gif`, `.mp4`, `.webm`, `.webp`, `.png`, `.apng`, `.srt`/`.vtt` caption sidecars, and `.html` for the interactive embed player. |
 | `Set` | `Set <Key> <value>` | Set one option. Keys are below. |
 | `Goto` | `Goto <url>` | Open an `http`, `https`, or `file` URL. Required. |
 | `Click` | `Click <target>` | Click a target. Draws a ripple on the synthetic cursor. |
@@ -347,6 +347,7 @@ One `Output` line can name every format; they all come from the same recording a
 | `.apng` | Animated PNG, loops forever | Places that reject GIF/WebP but render PNG. Files are large. |
 | `.png` | Poster frame (last `Screenshot`, else 72% of the duration) | Thumbnails, baselines, social cards. |
 | `.srt` / `.vtt` | Caption cues with the burned-in timing; overlaps end when the next caption starts. `.vtt` also carries `chapter-N` cues for `Chapter` marks | Uploading captions beside an MP4/WebM, or accessibility review. UTF-8, no BOM. |
+| `.html` | One self-contained interactive player: the MP4 and poster embedded as data URIs (zero external dependencies, works from `file://`), chapter scrubber with clickable markers/pills, a captions toggle synced to the burned-in cues, click hotspots at their timestamps (seek on click), play/pause, scrub, 0.75x-2x speed, mute, fullscreen, and Space/Left/Right keys. Dark/light follows `Set Theme`; user strings render via `textContent`, never raw HTML | Docs sites, launch pages, and anywhere a GIF is too dumb and a video host is too much. The file is roughly the MP4 plus a third. |
 
 ### Privacy masks
 
@@ -355,7 +356,7 @@ Before each frame is written, rolltape redacts `input[type="password"]`, `input[
 ## CLI
 
 ```bash
-rolltape demo.tape --serve "npm run dev" --out dist/media --format gif,mp4,png
+rolltape demo.tape --serve "npm run dev" --out dist/media --format gif,mp4,png,html
 rolltape demo.tape --serve "npm run dev" --watch
 rolltape check demo.tape
 rolltape init
@@ -363,13 +364,13 @@ rolltape record http://localhost:3000 -o demo.tape
 rolltape mcp
 ```
 
-`rolltape <file>` is the default command. It renders GIF, MP4, WebM, WebP, PNG, APNG, and SRT/VTT sidecars, whichever the tape's `Output` lines name.
+`rolltape <file>` is the default command. It renders GIF, MP4, WebM, WebP, PNG, APNG, SRT/VTT sidecars, and the interactive HTML player, whichever the tape's `Output` lines name.
 
 | Flag | Meaning |
 | --- | --- |
 | `--serve <cmd>` | Start a command, wait for the tape URL, record, then stop it. |
 | `--out <dir>` | Write outputs into this directory. |
-| `--format <list>` | Replace outputs, for example `gif,mp4,png,apng,srt,vtt`. |
+| `--format <list>` | Replace outputs, for example `gif,mp4,png,apng,srt,vtt,html`. |
 | `--max-size <size>` | GIF size budget for this run, for example `2MB`. Overrides `Set MaxSize`/`Set MaxGifSize`. |
 | `--no-cache` | Record again even if the raw capture is cached. |
 | `--variant <pair...>` | Render one cell of a matrix, for example `--variant theme=dark locale=bn`. |
@@ -380,7 +381,7 @@ rolltape mcp
 | Command | Flags |
 | --- | --- |
 | `rolltape check <file>` | Validate syntax and option values. Errors include a line, a column, and a caret. |
-| `rolltape init` | `-o, --out <file>` writes the tape (default `demo.tape`). `-f, --force` overwrites it. |
+| `rolltape init` | `--template basic\|upload\|mock\|mobile\|social` picks a starter (default `basic`; `upload` also writes its `sample.txt` fixture). `-o, --out <file>` writes the tape (default `demo.tape`). `-f, --force` overwrites it. |
 | `rolltape record <url>` | `-o, --out <file>` is required. `--headless` hides the browser. `--width` and `--height` default to 1280 and 800. The URL must be `http`, `https`, or `file`. |
 | `rolltape mcp` | Start the stdio MCP server. No flags. |
 | `--help`, `--version` | Usage, and the current version. |
@@ -402,7 +403,14 @@ rolltape records a web page. It does not record native windows, and it does not 
 | Privacy masking | Automatic, plus `Mask` | Manual | You build it | No |
 | Re-render in CI | The GitHub Action | Record again | Run the test again | `vhs` in CI |
 | Runs locally | Node 20+ | macOS app | Node | Yes |
-| Outputs | GIF, MP4, WebM (VP9/AV1), WebP, APNG, PNG, SRT/VTT | Exported video | WebM, unless you configure another format | GIF, MP4, WebM |
+| Outputs | GIF, MP4, WebM (VP9/AV1), WebP, APNG, PNG, SRT/VTT, interactive HTML player | Exported video | WebM, unless you configure another format | GIF, MP4, WebM |
+
+## Used by
+
+Repos whose rolltape demo PRs are merged:
+
+- [JehadurRE/Bijoy2Unicode](https://github.com/JehadurRE/Bijoy2Unicode) — Bangla Bijoy-to-Unicode converter; live-preview and `.docx` upload demos.
+- [JehadurRE/syloti-nagri-bangla-translator](https://github.com/JehadurRE/syloti-nagri-bangla-translator) — Syloti Nagri <-> Bangla translator; mocked round-trip demo.
 
 ## Contributing
 

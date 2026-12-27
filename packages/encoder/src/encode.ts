@@ -1,10 +1,11 @@
-import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { CaptionMark, ChapterMark, OutputFormat, QualityName, WebmCodecName } from "@rolltape/core";
 import { buildAudioGraph, mp4Chapters, renderFfmetadata, type AudioRequest } from "./audio.js";
 import { renderSrt, renderVtt } from "./captions.js";
 import { runFfmpeg } from "./ffmpeg.js";
+import { renderHtmlPlayer, type PlayerHotspot } from "./player.js";
 
 /** CRF per Set Quality level. "standard" is the pre-0.4.0 behaviour. */
 export const QUALITY_CRF: Record<QualityName, { h264: number; vp9: number }> = {
@@ -45,6 +46,12 @@ export interface EncodeRequest {
   audio?: AudioRequest;
   /** Kill an ffmpeg encode after this many ms (regression tests). */
   ffmpegTimeoutMs?: number;
+  /** HTML player: page title (title card or recorded page title). */
+  title?: string;
+  /** HTML player: dark/light styling matching Set Theme. */
+  theme?: "dark" | "light";
+  /** HTML player: click hotspots as canvas fractions. */
+  hotspots?: readonly PlayerHotspot[];
 }
 
 export interface EncodedFile {
@@ -82,10 +89,46 @@ export async function encodeOutputs(request: EncodeRequest): Promise<EncodedFile
     else if (output.format === "webm") await encodeWebm(request, output.file);
     else if (output.format === "webp") await encodeWebp(request, output.file);
     else if (output.format === "apng") await encodeApng(request, output.file);
+    else if (output.format === "html") await encodeHtml(request, output.file);
     else throw new Error(`unsupported format ${output.format}`);
     written.push({ file: output.file, format: output.format, bytes: await sizeOf(output.file) });
   }
   return written;
+}
+
+/**
+ * Interactive HTML embed player: encode an MP4 + poster to a temp dir,
+ * embed both as base64 data URIs with the chapter/caption/hotspot
+ * timeline, and write one self-contained .html file.
+ */
+async function encodeHtml(request: EncodeRequest, file: string): Promise<void> {
+  const work = await mkdtemp(path.join(tmpdir(), "rolltape-html-"));
+  try {
+    const videoFile = path.join(work, "demo.mp4");
+    const posterFile = path.join(work, "poster.png");
+    await encodeMp4(request, videoFile);
+    await encodePoster(request, posterFile);
+    const [video, poster] = await Promise.all([readFile(videoFile), readFile(posterFile)]);
+    await writeFile(
+      file,
+      renderHtmlPlayer({
+        title: request.title ?? "rolltape demo",
+        theme: request.theme ?? "dark",
+        durationMs: request.durationMs ?? (request.frameCount / request.fps) * 1000,
+        width: request.width,
+        height: request.height,
+        videoBase64: video.toString("base64"),
+        posterBase64: poster.toString("base64"),
+        chapters: request.chapters ?? [],
+        chapterLeadIn: request.chapterLeadIn,
+        captions: request.captions ?? [],
+        hotspots: request.hotspots ?? [],
+      }),
+      "utf8",
+    );
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
 }
 
 function inputArgs(request: EncodeRequest): string[] {

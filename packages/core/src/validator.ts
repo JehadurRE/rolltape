@@ -26,9 +26,9 @@ import { DEFAULTS, DEVICE_PRESETS, MAX_ACTION_MS, MAX_TAPE_MS } from "./ast.js";
 import { TapeError, TapeValidationError } from "./errors.js";
 import { parseBoolean, parseBytes, parseNumber } from "./units.js";
 
-const FORMATS = new Set<OutputFormat>(["mp4", "webm", "gif", "webp", "png", "apng", "srt", "vtt"]);
+const FORMATS = new Set<OutputFormat>(["mp4", "webm", "gif", "webp", "png", "apng", "srt", "vtt", "html"]);
 
-export const OUTPUT_FORMATS: readonly OutputFormat[] = ["mp4", "webm", "gif", "webp", "png", "apng", "srt", "vtt"];
+export const OUTPUT_FORMATS: readonly OutputFormat[] = ["mp4", "webm", "gif", "webp", "png", "apng", "srt", "vtt", "html"];
 
 const NAMED_COLORS = new Set([
   "black",
@@ -123,7 +123,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             const format = formatFromFile(name);
             if (!format) {
               issue(
-                `unsupported output '${name}'. Use .mp4, .webm, .gif, .webp, .png, .apng, .srt, or .vtt.`,
+                `unsupported output '${name}'. Use .mp4, .webm, .gif, .webp, .png, .apng, .srt, .vtt, or .html.`,
                 statement.loc.line,
                 statement.loc.column,
               );

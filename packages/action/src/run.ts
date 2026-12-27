@@ -3,7 +3,7 @@ import path from "node:path";
 import { formatTapeIssues, TapeError, TapeValidationError, formatTapeError } from "@rolltape/core";
 import { gitShow, readBaselineFile, repoRelative, type BaselineHit } from "./baseline.js";
 import { formatPullRequestComment, githubRawUrl, type DemoRow } from "./comment.js";
-import { compareBuffers, sha256 } from "./diff.js";
+import { compareMedia, sha256 } from "./diff.js";
 import { commitRenders, type CommitContext, type CommitResult, type GitRunner } from "./commit.js";
 import type { ActionConfig } from "./inputs.js";
 import { planTapeOutputs } from "./plan.js";
@@ -109,8 +109,8 @@ export async function runAction(options: {
         continue;
       }
       const baseline = baselines.get(rendered);
-      const diff = compareBuffers(baseline?.hit.bytes, after, config.threshold);
       const label = labels.get(rendered) ?? repoRelative(config.workspace, rendered) ?? path.basename(rendered);
+      const diff = await compareMedia(baseline?.hit.bytes, after, config.threshold, { fileName: label });
       const relative = baseline?.relative ?? repoRelative(config.workspace, path.resolve(config.workspace, label));
       let beforeUrl: string | undefined;
       if (
@@ -130,6 +130,10 @@ export async function runAction(options: {
         method: diff.method,
         bytes: after.length,
       };
+      if (diff.framesCompared !== undefined) row.framesCompared = diff.framesCompared;
+      if (diff.changedFrames !== undefined) row.changedFrames = diff.changedFrames;
+      if (diff.maxRatio !== undefined) row.maxRatio = diff.maxRatio;
+      if (diff.meanRatio !== undefined) row.meanRatio = diff.meanRatio;
       if (output.durationMs !== undefined) row.durationMs = output.durationMs;
       if (beforeUrl) row.beforeUrl = beforeUrl;
       rows.push(row);
@@ -147,6 +151,10 @@ export async function runAction(options: {
       };
       if (diff.diffPixels !== undefined) recorded.diff.diffPixels = diff.diffPixels;
       if (diff.totalPixels !== undefined) recorded.diff.totalPixels = diff.totalPixels;
+      if (diff.framesCompared !== undefined) recorded.diff.framesCompared = diff.framesCompared;
+      if (diff.changedFrames !== undefined) recorded.diff.changedFrames = diff.changedFrames;
+      if (diff.maxRatio !== undefined) recorded.diff.maxRatio = diff.maxRatio;
+      if (diff.meanRatio !== undefined) recorded.diff.meanRatio = diff.meanRatio;
       if (output.frames !== undefined) recorded.frames = output.frames;
       if (output.fps !== undefined) recorded.fps = output.fps;
       if (output.width !== undefined) recorded.width = output.width;
@@ -241,6 +249,10 @@ interface ManifestOutput {
     method: string;
     diffPixels?: number;
     totalPixels?: number;
+    framesCompared?: number;
+    changedFrames?: number;
+    maxRatio?: number;
+    meanRatio?: number;
   };
 }
 

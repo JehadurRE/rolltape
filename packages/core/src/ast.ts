@@ -306,7 +306,7 @@ export interface AudioTrack {
 export type CursorStyle = "smooth" | "none";
 export type CaptionStyleName = "lower-third" | "subtitle" | "minimal";
 export type ColorSchemeName = "light" | "dark" | "no-preference";
-export type OutputFormat = "mp4" | "webm" | "gif" | "webp" | "png" | "apng" | "srt" | "vtt";
+export type OutputFormat = "mp4" | "webm" | "gif" | "webp" | "png" | "apng" | "srt" | "vtt" | "html";
 export type QualityName = "draft" | "standard" | "high";
 export type WebmCodecName = "vp9" | "av1";
 export type AspectName = "native" | "16:9" | "1:1" | "9:16" | "4:3";
