@@ -94,10 +94,13 @@ html[data-theme="light"]{color-scheme:light;--bg:#f4f4f8;--panel:#ffffff;--text:
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;justify-content:center;padding:24px 16px}
 .rt-player{width:min(960px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .rt-title{padding:14px 18px 10px;font-weight:650;font-size:17px}
-.rt-stage{position:relative;background:#000}
-.rt-stage video{display:block;width:100%;height:auto}
-.rt-caption{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:86%;background:rgba(0,0,0,.78);color:#fff;padding:6px 14px;border-radius:999px;text-align:center;pointer-events:none}
-.rt-caption[hidden]{display:none}
+.rt-stage{position:relative;background:#000;display:flex;justify-content:center;max-height:75vh}
+.rt-video-wrap{position:relative;line-height:0;max-width:100%}
+.rt-stage video{display:block;width:100%;height:100%;max-height:75vh}
+.rt-hotspots{position:absolute;inset:0}
+.rt-caption-bar{display:flex;justify-content:center;align-items:center;min-height:46px;padding:7px 18px}
+.rt-caption{max-width:86%;background:rgba(0,0,0,.78);color:#fff;padding:6px 14px;border-radius:999px;text-align:center;pointer-events:none}
+.rt-caption[hidden]{display:block;visibility:hidden}
 .rt-hotspot{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #fff;background:rgba(139,92,246,.55);cursor:pointer;padding:0}
 .rt-hotspot::after{content:"";position:absolute;inset:-9px;border-radius:50%;border:2px solid rgba(139,92,246,.7);animation:rt-pulse 1.6s ease-out infinite}
 @keyframes rt-pulse{from{transform:scale(.55);opacity:1}to{transform:scale(1.15);opacity:0}}
@@ -130,19 +133,36 @@ function el(tag, cls, text) {
 const title = el("div", "rt-title", DATA.title);
 root.appendChild(title);
 const stage = el("div", "rt-stage");
+// The wrap is exactly the video box: width capped by the stage and by
+// 75vh at the video aspect ratio, so portrait video fits the viewport
+// height instead of stretching to the player width, and the hotspot
+// overlay (percentages of the wrap) stays aligned to the video itself,
+// never to the letterbox around it.
+const videoWrap = el("div", "rt-video-wrap");
+const aspect = DATA.width > 0 && DATA.height > 0 ? DATA.width / DATA.height : 16 / 9;
+videoWrap.style.aspectRatio = String(aspect);
+videoWrap.style.width = "min(100%, " + 75 * aspect + "vh)";
 const video = document.createElement("video");
 video.src = DATA.video;
 video.poster = DATA.poster;
+video.width = DATA.width;
+video.height = DATA.height;
 video.playsInline = true;
 video.preload = "metadata";
 video.setAttribute("aria-label", DATA.title);
-stage.appendChild(video);
+videoWrap.appendChild(video);
+const hotspotLayer = el("div", "rt-hotspots");
+videoWrap.appendChild(hotspotLayer);
+stage.appendChild(videoWrap);
+root.appendChild(stage);
+// Toggleable captions live in their own bar below the stage, never
+// overlaid on the burned-in captions inside the video.
+const captionBar = el("div", "rt-caption-bar");
 const captionBox = el("div", "rt-caption");
 captionBox.hidden = true;
-stage.appendChild(captionBox);
-const hotspotLayer = el("div");
-stage.appendChild(hotspotLayer);
-root.appendChild(stage);
+captionBox.setAttribute("aria-live", "polite");
+captionBar.appendChild(captionBox);
+if (DATA.captions.length) root.appendChild(captionBar);
 
 const bar = el("div", "rt-bar");
 const scrubWrap = el("div", "rt-scrub");

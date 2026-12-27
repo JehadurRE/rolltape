@@ -408,7 +408,8 @@ async function encodedCacheKey(
   const material = {
     // Bump when compositor/encoder output changes, so an upgraded
     // rolltape never serves stale encoded outputs from .rolltape.
-    v: 3,
+    // v4: HTML player stage/caption layout and mobile hotspot mapping.
+    v: 4,
     captureHash,
     config: rest,
     formats: config.outputs.map((output) => output.format),

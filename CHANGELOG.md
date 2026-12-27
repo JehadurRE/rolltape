@@ -9,6 +9,11 @@
 - `rolltape init --template basic|upload|mock|mobile|social` (default `basic`, `--out`/`--force` unchanged; `upload` also writes its `sample.txt` fixture), plus the matching starter gallery in `examples/` (`basic.tape`, `upload.tape`, `mock.tape`, `mobile.tape`, `social.tape`, `examples/README.md`), each validated in tests.
 - README "Used by" lists only repos with merged rolltape demo PRs (Bijoy2Unicode, syloti-nagri-bangla-translator).
 
+### Fixed
+
+- Mobile recordings of pages without a viewport meta tag: Chromium lays such pages out ~980px wide scaled into the device viewport, and measured click boxes were stored in those layout coordinates, so cursor, zoom, highlight, and HTML-player hotspots landed off-frame (hotspots clamped to the corner). Boxes are now mapped into captured-frame coordinates by the visual viewport scale (mouse input stays in layout coordinates, so clicks still land); capture cache version 3 re-records old captures once.
+- HTML player portrait video no longer stretches to the player width: the stage is capped at `75vh` with the aspect ratio preserved, the hotspot overlay is aligned to the actual video box rather than the letterbox, and toggleable captions moved from an overlay on the burned-in captions to a dedicated caption bar below the stage.
+
 ## 0.5.0
 
 ### Added

@@ -51,6 +51,27 @@ describe("html player", () => {
     expect(html).toContain('data-theme="light"');
   });
 
+  it("constrains portrait video to 75vh with hotspots on the video box, not the letterbox", () => {
+    const html = renderHtmlPlayer({ ...base, width: 514, height: 972 });
+    expect(html).toContain("max-height:75vh");
+    // Wrap width is capped by 75vh at the video aspect ratio and the
+    // hotspot layer overlays the wrap (the exact video box).
+    expect(html).toContain("rt-video-wrap");
+    expect(html).toContain('75 * aspect + "vh)"');
+    expect(html).toContain("videoWrap.appendChild(hotspotLayer)");
+    expect(html).not.toContain("stage.appendChild(hotspotLayer)");
+  });
+
+  it("puts toggleable captions in a bar below the stage, not over the video", () => {
+    const html = renderHtmlPlayer(base);
+    expect(html).toContain("rt-caption-bar");
+    expect(html).toContain("captionBar.appendChild(captionBox)");
+    expect(html).toContain("root.appendChild(captionBar)");
+    expect(html).not.toContain("stage.appendChild(captionBox)");
+    // The caption is no longer absolutely positioned over the stage.
+    expect(html).not.toMatch(/\.rt-caption\{position:absolute/);
+  });
+
   it("is self-contained: no external URLs", () => {
     const html = renderHtmlPlayer(base);
     expect(html).not.toMatch(/https?:\/\//);

@@ -155,7 +155,19 @@ async function capture(
       const box = await locator.boundingBox();
       if (!box) await missing(page, config, target, loc);
       const measured = { x: box!.x, y: box!.y, width: box!.width, height: box!.height };
-      boxes[target] = measured;
+      // boundingBox() and page.mouse share the layout-viewport coordinate
+      // space. On a mobile device (isMobile) a page without a viewport
+      // meta lays out ~980 CSS px wide and Chromium scales that into the
+      // device viewport (visualViewport.scale = 393/980 on iphone-15), so
+      // the captured screenshot shows the box scaled by that factor.
+      // Store the box in captured-frame coordinates (config.width x
+      // config.height) for the timeline/compositor/hotspots, but return
+      // the unscaled box: mouse input must stay in layout coordinates or
+      // the click itself would miss.
+      const visualScale = await page
+        .evaluate(() => window.visualViewport?.scale ?? 1)
+        .catch(() => 1);
+      boxes[target] = toFrameBox(measured, visualScale);
       return measured;
     };
 
@@ -313,6 +325,26 @@ async function capture(
   } finally {
     await browser.close().catch(() => undefined);
   }
+}
+
+/**
+ * Map a layout-viewport box (Playwright boundingBox/mouse space) into
+ * captured-frame coordinates by the visual viewport scale. The scale is
+ * 1 on desktop and on mobile pages with a viewport meta; without the
+ * meta Chromium lays out ~980px wide scaled into the device viewport,
+ * so e.g. iphone-15 reports 393/980 and a box at layout x=700 lands at
+ * frame x=280.7 of the 393px-wide screenshot. Invalid scales fall back
+ * to 1 (no mapping) rather than corrupting the box.
+ */
+export function toFrameBox(box: BBox, visualScale: number): BBox {
+  const scale = Number.isFinite(visualScale) && visualScale > 0 ? visualScale : 1;
+  if (scale === 1) return { ...box };
+  return {
+    x: box.x * scale,
+    y: box.y * scale,
+    width: box.width * scale,
+    height: box.height * scale,
+  };
 }
 
 function resolveLocator(page: Page, target: string): Locator {
