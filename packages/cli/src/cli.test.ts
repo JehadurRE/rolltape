@@ -35,6 +35,11 @@ describe("cli", () => {
     expect(await runCli(["mcp", "--help"])).toBe(0);
   });
 
+  it("rejects a non-numeric record viewport before launching a browser", async () => {
+    expect(await runCli(["record", "https://example.com", "-o", "x.tape", "--width", "wide"])).toBe(1);
+    expect(await runCli(["record", "https://example.com", "-o", "x.tape", "--height", "50"])).toBe(1);
+  });
+
   it("treats a symlinked argv path as this file", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "rolltape-entry-"));
     const target = path.join(dir, "cli.js");

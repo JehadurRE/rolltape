@@ -33,3 +33,38 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+  # Regression test for the composite-action artifact upload: invoking ./
+  # with upload: true must upload a real artifact. The old in-process
+  # @actions/artifact client failed here with "Unable to get
+  # ACTIONS_RUNTIME_TOKEN" because composite run steps do not receive the
+  # runtime token; action.yml now uploads via actions/upload-artifact.
+  action-upload:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render a smoke tape with upload enabled
+        uses: ./
+        with:
+          tapes: .github/action-upload-smoke/demo.tape
+          serve: python3 -m http.server 4174 --bind 127.0.0.1 --directory examples/fixture
+          out-dir: rolltape-action-smoke-out
+          comment: "false"
+          upload: "true"
+          artifact-name: rolltape-action-upload-smoke
+
+      - name: Download the uploaded artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: rolltape-action-upload-smoke
+          path: rolltape-action-smoke-download
+
+      - name: Verify the artifact contents
+        run: |
+          test -s rolltape-action-smoke-download/action-upload-smoke.png
+          test -s rolltape-action-smoke-download/rolltape-manifest.json
+          grep -q '"file": "action-upload-smoke.png"' rolltape-action-smoke-download/rolltape-manifest.json
+          ls -la rolltape-action-smoke-download

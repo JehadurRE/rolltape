@@ -1,6 +1,3 @@
-import { readdir } from "node:fs/promises";
-import path from "node:path";
-import { DefaultArtifactClient } from "@actions/artifact";
 import * as core from "@actions/core";
 import { getOctokit } from "@actions/github";
 import { renderTape } from "rolltape";
@@ -52,14 +49,10 @@ async function main(): Promise<void> {
       }
       return readBaselineFile(config.baselineDir, config.workspace, declared);
     },
-    upload: config.upload
-      ? async (directory) => {
-          const files = await listFiles(directory);
-          const client = new DefaultArtifactClient();
-          await client.uploadArtifact(config.artifactName, files, directory, { retentionDays: 14 });
-          return runUrl;
-        }
-      : undefined,
+    // Artifact upload is the actions/upload-artifact step in action.yml,
+    // after this render step. Uploading in-process via @actions/artifact
+    // fails inside a composite action ("Unable to get
+    // ACTIONS_RUNTIME_TOKEN"): run steps do not receive the runtime token.
     upsertComment:
       config.comment && prNumber
         ? async (body) => {
@@ -97,17 +90,6 @@ async function readPullRequestNumber(): Promise<number | undefined> {
   } catch {
     return undefined;
   }
-}
-
-async function listFiles(directory: string): Promise<string[]> {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...(await listFiles(full)));
-    else if (entry.isFile()) files.push(full);
-  }
-  return files;
 }
 
 main().catch((error: unknown) => {

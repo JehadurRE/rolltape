@@ -42,7 +42,6 @@ export async function runAction(options: {
   tapes: string[];
   render: (request: { file: string; serve?: string; outDir: string }) => Promise<{ outputs: ActionOutput[] }>;
   readBaseline?: (declared: string) => Promise<BaselineHit | undefined>;
-  upload?: (directory: string) => Promise<string | undefined>;
   upsertComment?: (body: string) => Promise<"created" | "updated" | "skipped">;
   repo?: RepoContext;
   commitContext?: CommitContext;
@@ -200,15 +199,10 @@ export async function runAction(options: {
   const manifestPath = path.join(config.outDir, "rolltape-manifest.json");
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
-  let artifactUrl = options.repo?.runUrl;
-  if (options.upload) {
-    try {
-      const uploaded = await options.upload(config.outDir);
-      if (uploaded) artifactUrl = uploaded;
-    } catch (error) {
-      failures.push(`artifact upload: ${messageOf(error)}`);
-    }
-  }
+  // The composite action uploads out-dir with actions/upload-artifact
+  // after this step (see action.yml), so the comment links the run only
+  // when that upload is enabled.
+  const artifactUrl = config.upload ? options.repo?.runUrl : undefined;
 
   const comment = formatPullRequestComment({
     sha: options.repo?.sha,
