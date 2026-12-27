@@ -7,7 +7,7 @@ import { cursorAt, cursorPressed, dragPressed, ripplesAt } from "./cursor.js";
 import { clamp } from "./easing.js";
 import { ensureFonts } from "./fonts.js";
 import { parseLinearGradient } from "./gradient.js";
-import { ASPECT_SIZES, SOCIAL_SIZE, backgroundOf, chromeHeight, outputSize, type CompositeStyle } from "./style.js";
+import { ASPECT_SIZES, SOCIAL_SIZE, backgroundOf, chromeHeight, frameInsets, isDeviceFrame, outputSize, type CompositeStyle, type FrameInsets } from "./style.js";
 
 export { ensureFonts };
 
@@ -114,12 +114,14 @@ export async function compositeRecording(options: {
     return image;
   };
 
+  const compareImage = options.style.compareImage ? await load(options.style.compareImage) : undefined;
   const native = await renderSequence({
     timeline: options.timeline,
     style: options.style,
     outDir: options.outDir,
     mode: options.style.aspect,
     load,
+    compareImage,
     log: options.log,
   });
 
@@ -132,6 +134,7 @@ export async function compositeRecording(options: {
       outDir: path.join(options.outDir, `aspect-${aspect.replace(":", "x")}`),
       mode: aspect,
       load,
+      compareImage,
       log: options.log,
     });
     extras.push({ aspect, result });
@@ -146,6 +149,7 @@ export async function compositeRecording(options: {
     outDir: path.join(options.outDir, "social"),
     mode: "social",
     load,
+    compareImage,
     log: options.log,
   });
   return { ...native, social };
@@ -159,6 +163,7 @@ async function renderSequence(options: {
   outDir: string;
   mode: FrameMode;
   load: (file: string) => Promise<Image>;
+  compareImage?: Image;
   log?: (message: string) => void;
 }): Promise<CompositeResult> {
   const size =
@@ -184,6 +189,7 @@ async function renderSequence(options: {
       style: options.style,
       timeline: options.timeline,
       image,
+      compareImage: options.compareImage,
       t,
       mode: options.mode,
       spans,
@@ -206,7 +212,9 @@ async function renderSequence(options: {
 }
 
 function posterIndex(timeline: RecordingTimeline, frameCount: number, fps: number, duration: number): number {
-  const target = timeline.posterTimes[timeline.posterTimes.length - 1] ?? duration * 0.72;
+  const titleMs = timeline.titleCard?.durationMs ?? 0;
+  const contentMs = Math.max(1, duration - titleMs - (timeline.outroCard?.durationMs ?? 0));
+  const target = timeline.posterTimes[timeline.posterTimes.length - 1] ?? titleMs + contentMs * 0.72;
   let best = 0;
   let bestDist = Infinity;
   for (let index = 0; index < frameCount; index++) {
@@ -224,6 +232,7 @@ interface DrawInput {
   style: CompositeStyle;
   timeline: RecordingTimeline;
   image: Image;
+  compareImage?: Image;
   t: number;
   /** Legacy alias: social: true is the 720x1280 reframe. */
   social?: boolean;
@@ -248,7 +257,19 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
   ctx.scale(density, density);
   paintBackground(ctx, logical.width, logical.height, backgroundOf(style));
 
-  const camera = cameraAt(spans, t, { width: style.pageWidth, height: style.pageHeight });
+  const card = activeCard(timeline, t);
+  if (card) {
+    drawCard(ctx, logical.width, logical.height, card, family, style.theme === "dark");
+    if (style.watermark) drawWatermark(ctx, logical, family, style.theme === "dark");
+    ctx.restore();
+    return;
+  }
+
+  const camera = cameraAt(spans, t, { width: style.pageWidth, height: style.pageHeight }, {
+    motion: style.motion ?? "smooth",
+    pointer: timeline.pointer,
+    followCursor: style.followCursor ?? false,
+  });
   const focusY = style.pageHeight > 0 ? camera.cy / style.pageHeight : 0.5;
   const layout = layoutWindow(style, logical.width, logical.height, mode, focusY);
   const src = sourceRect(camera, { width: style.pageWidth, height: style.pageHeight });
@@ -267,7 +288,15 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
   ctx.save();
   ctx.clip();
 
-  if (layout.chrome > 0) {
+  const device = isDeviceFrame(style.windowFrame);
+  if (device) {
+    // Bezel fills the whole device body; the screen is clipped inside it.
+    ctx.fillStyle = "#0b0b0e";
+    ctx.fillRect(layout.x, layout.y, layout.w, layout.h);
+    roundedRect(ctx, layout.contentX, layout.contentY, layout.contentW, layout.contentH, layout.screenRadius);
+    ctx.save();
+    ctx.clip();
+  } else if (layout.chrome > 0) {
     ctx.fillStyle = dark ? "#1c1c22" : "#f4f4f5";
     ctx.fillRect(layout.x, layout.y, layout.w, layout.chrome);
     ctx.strokeStyle = dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
@@ -296,6 +325,10 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
     layout.contentW,
     layout.contentH,
   );
+
+  if (input.compareImage) {
+    drawCompare(ctx, layout, input.compareImage, src, style, timeline, t, family);
+  }
 
   const map = (px: number, py: number) => ({
     x: layout.contentX + ((px - src.x) / src.w) * layout.contentW,
@@ -332,6 +365,11 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
   const combo = activeCombo(timeline.keys, t);
   if (combo) drawKeyBadge(ctx, layout, combo, family, dark);
 
+  if (device) {
+    ctx.restore(); // screen clip
+    drawDeviceDetails(ctx, layout, style, family);
+  }
+
   ctx.restore();
 
   roundedRect(ctx, layout.x + 0.5, layout.y + 0.5, layout.w - 1, layout.h - 1, layout.radius);
@@ -339,13 +377,8 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  if (style.watermark) {
-    ctx.font = `500 13px ${family}`;
-    ctx.fillStyle = dark ? "rgba(255,255,255,0.55)" : "rgba(15,23,42,0.45)";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "bottom";
-    ctx.fillText("made with rolltape", logical.width - 18, logical.height - 14);
-  }
+  if (style.watermark) drawWatermark(ctx, logical, family, dark);
+  if (device) drawDeviceButtons(ctx, layout, style);
   ctx.restore();
 }
 
@@ -432,6 +465,15 @@ interface WindowLayout {
   contentW: number;
   contentH: number;
   radius: number;
+  insets: FrameInsets;
+  screenRadius: number;
+}
+
+function frameRadius(frame: CompositeStyle["windowFrame"], fit = 1): number {
+  if (frame === "iphone") return 48 * fit;
+  if (frame === "android") return 36 * fit;
+  if (frame === "tablet") return 30 * fit;
+  return 18 * fit;
 }
 
 function layoutWindow(
@@ -441,23 +483,24 @@ function layoutWindow(
   mode: FrameMode,
   focusY = 0.5,
 ): WindowLayout {
-  const radius = 18;
+  const insetsCss = frameInsets(style.windowFrame);
   if (mode === "native") {
-    const chrome = chromeHeight(style.windowFrame);
     return {
       x: style.padding,
       y: style.padding,
-      w: style.pageWidth,
-      h: style.pageHeight + chrome,
-      chrome,
-      contentX: style.padding,
-      contentY: style.padding + chrome,
+      w: style.pageWidth + insetsCss.left + insetsCss.right,
+      h: style.pageHeight + insetsCss.top + insetsCss.bottom,
+      chrome: chromeHeight(style.windowFrame),
+      contentX: style.padding + insetsCss.left,
+      contentY: style.padding + insetsCss.top,
       contentW: style.pageWidth,
       contentH: style.pageHeight,
-      radius,
+      radius: frameRadius(style.windowFrame),
+      insets: insetsCss,
+      screenRadius: Math.max(8, frameRadius(style.windowFrame) - insetsCss.left),
     };
   }
-  if (mode === "social") {
+  if (mode === "social" && !isDeviceFrame(style.windowFrame)) {
     const pad = 40;
     const chrome = style.windowFrame === "none" ? 0 : style.windowFrame === "browser" ? 44 : 34;
     const contentW = canvasW - pad * 2;
@@ -475,38 +518,48 @@ function layoutWindow(
       contentW,
       contentH,
       radius: 22,
+      insets: { top: chrome, right: 0, bottom: 0, left: 0 },
+      screenRadius: 22,
     };
   }
-  // Aspect preset: fit the whole window (page + chrome) on the backdrop,
-  // preserving the page aspect. 9:16 keeps the social placement bias —
-  // upper third, drifting with the active zoom target — so captions and
-  // platform UI have room below; the other presets centre the window.
-  const margin = Math.round(Math.min(canvasW, canvasH) * 0.055);
-  const chromeCss = chromeHeight(style.windowFrame);
-  const fit = Math.min(
-    (canvasW - margin * 2) / style.pageWidth,
-    (canvasH - margin * 2) / (style.pageHeight + chromeCss),
-  );
+  // Aspect preset (and social device frames): fit the whole window
+  // (page + chrome/bezel) on the backdrop, preserving the page aspect.
+  // 9:16 keeps the social placement bias — upper third, drifting with
+  // the active zoom target — so captions and platform UI have room
+  // below; the other presets centre the window.
+  const margin = mode === "social" ? 40 : Math.round(Math.min(canvasW, canvasH) * 0.055);
+  const totalW = style.pageWidth + insetsCss.left + insetsCss.right;
+  const totalH = style.pageHeight + insetsCss.top + insetsCss.bottom;
+  const fit = Math.min((canvasW - margin * 2) / totalW, (canvasH - margin * 2) / totalH);
   const contentW = style.pageWidth * fit;
   const contentH = style.pageHeight * fit;
-  const chrome = chromeCss * fit;
-  const h = contentH + chrome;
-  const x = (canvasW - contentW) / 2;
+  const insets: FrameInsets = {
+    top: insetsCss.top * fit,
+    right: insetsCss.right * fit,
+    bottom: insetsCss.bottom * fit,
+    left: insetsCss.left * fit,
+  };
+  const w = contentW + insets.left + insets.right;
+  const h = contentH + insets.top + insets.bottom;
+  const x = (canvasW - w) / 2;
   const y =
-    mode === "9:16"
+    mode === "9:16" || mode === "social"
       ? clamp((canvasH - h) * clamp(0.28 + (focusY - 0.5) * 0.24, 0.14, 0.44), margin, canvasH - h - margin)
       : (canvasH - h) / 2;
+  const radius = isDeviceFrame(style.windowFrame) ? frameRadius(style.windowFrame, fit) : Math.max(10, 18 * fit);
   return {
     x,
     y,
-    w: contentW,
+    w,
     h,
-    chrome,
-    contentX: x,
-    contentY: y + chrome,
+    chrome: insets.top,
+    contentX: x + insets.left,
+    contentY: y + insets.top,
     contentW,
     contentH,
-    radius: Math.max(10, 18 * fit),
+    radius,
+    insets,
+    screenRadius: Math.max(6, radius - insets.left),
   };
 }
 
@@ -686,4 +739,332 @@ function roundedRect(ctx: DrawCtx, x: number, y: number, w: number, h: number, r
   ctx.arcTo(x, y + h, x, y, radius);
   ctx.arcTo(x, y, x + w, y, radius);
   ctx.closePath();
+}
+
+function drawWatermark(
+  ctx: DrawCtx,
+  logical: { width: number; height: number },
+  family: string,
+  dark: boolean,
+): void {
+  ctx.font = `500 13px ${family}`;
+  ctx.fillStyle = dark ? "rgba(255,255,255,0.55)" : "rgba(15,23,42,0.45)";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "bottom";
+  ctx.fillText("made with rolltape", logical.width - 18, logical.height - 14);
+}
+
+export interface ActiveCard {
+  title: string;
+  subtitle?: string;
+  /** 0..1 through the card. */
+  progress: number;
+  kind: "title" | "outro";
+}
+
+/** The title/outro card showing at time t, if any. */
+export function activeCard(timeline: RecordingTimeline, t: number): ActiveCard | null {
+  const title = timeline.titleCard;
+  if (title && t < title.durationMs) {
+    return { title: title.title, subtitle: title.subtitle, progress: t / Math.max(1, title.durationMs), kind: "title" };
+  }
+  const outro = timeline.outroCard;
+  if (outro && t >= timeline.durationMs - outro.durationMs) {
+    const start = timeline.durationMs - outro.durationMs;
+    return {
+      title: outro.title,
+      subtitle: outro.subtitle,
+      progress: (t - start) / Math.max(1, outro.durationMs),
+      kind: "outro",
+    };
+  }
+  return null;
+}
+
+function wrapLines(ctx: DrawCtx, text: string, maxWidth: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [text];
+  const lines: string[] = [];
+  let line = words[0]!;
+  for (const word of words.slice(1)) {
+    if (ctx.measureText(`${line} ${word}`).width <= maxWidth) line = `${line} ${word}`;
+    else {
+      lines.push(line);
+      line = word;
+    }
+  }
+  lines.push(line);
+  return lines;
+}
+
+/**
+ * Title/outro card: backdrop (already painted) + centered title and
+ * subtitle in the caption font stack, so Bangla titles shape with the
+ * bundled Noto Sans Bengali instead of tofu. Fades/rises in, fades out.
+ */
+function drawCard(
+  ctx: DrawCtx,
+  width: number,
+  height: number,
+  card: ActiveCard,
+  family: string,
+  dark: boolean,
+): void {
+  const fade = clamp(Math.min(card.progress / 0.18, (1 - card.progress) / 0.18), 0, 1);
+  const rise = (1 - clamp(card.progress / 0.25, 0, 1)) * 14;
+  const maxWidth = width * 0.82;
+  const titleSize = clamp(Math.min(width, height) * 0.085, 30, 68);
+  const subtitleSize = clamp(titleSize * 0.42, 16, 30);
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  ctx.font = `700 ${titleSize}px ${family}`;
+  const titleLines = wrapLines(ctx, card.title, maxWidth);
+  ctx.font = `500 ${subtitleSize}px ${family}`;
+  const subtitleLines = card.subtitle ? wrapLines(ctx, card.subtitle, maxWidth * 0.92) : [];
+  const titleBlock = titleLines.length * titleSize * 1.22;
+  const subtitleBlock = subtitleLines.length > 0 ? 18 + subtitleLines.length * subtitleSize * 1.35 : 0;
+  let y = height / 2 - (titleBlock + subtitleBlock) / 2 + rise;
+
+  // Accent rule above the title.
+  ctx.fillStyle = dark ? "#f59e0b" : "#d97706";
+  roundedRect(ctx, width / 2 - 34, y - 30, 68, 5, 2.5);
+  ctx.fill();
+
+  ctx.font = `700 ${titleSize}px ${family}`;
+  ctx.fillStyle = dark ? "#f8fafc" : "#0f172a";
+  for (const line of titleLines) {
+    ctx.fillText(line, width / 2, y + titleSize * 0.61);
+    y += titleSize * 1.22;
+  }
+  if (subtitleLines.length > 0) {
+    y += 18;
+    ctx.font = `500 ${subtitleSize}px ${family}`;
+    ctx.fillStyle = dark ? "rgba(226,232,240,0.82)" : "rgba(30,41,59,0.78)";
+    for (const line of subtitleLines) {
+      ctx.fillText(line, width / 2, y + subtitleSize * 0.67);
+      y += subtitleSize * 1.35;
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Divider position (0..1 of the content width) for Compare. Split is
+ * fixed at half; slider sweeps back and forth over the content so a
+ * still frame and the video both show before and after.
+ */
+export function compareFraction(mode: "split" | "slider", timeline: RecordingTimeline, t: number): number {
+  if (mode === "split") return 0.5;
+  const titleMs = timeline.titleCard?.durationMs ?? 0;
+  const contentMs = Math.max(1, timeline.durationMs - titleMs - (timeline.outroCard?.durationMs ?? 0));
+  const progress = clamp((t - titleMs) / contentMs, 0, 1);
+  return 0.5 + 0.36 * Math.sin(progress * Math.PI * 3 - Math.PI / 2);
+}
+
+function drawCompare(
+  ctx: DrawCtx,
+  layout: WindowLayout,
+  before: Image,
+  src: { x: number; y: number; w: number; h: number },
+  style: CompositeStyle,
+  timeline: RecordingTimeline,
+  t: number,
+  family: string,
+): void {
+  const fraction = compareFraction(style.compareMode ?? "split", timeline, t);
+  const dividerX = layout.contentX + layout.contentW * fraction;
+  // Same camera crop as the after frame, scaled into the before image,
+  // so a same-viewport before screenshot stays registered with the page.
+  const beforeScaleX = before.width / style.pageWidth;
+  const beforeScaleY = before.height / style.pageHeight;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(layout.contentX, layout.contentY, layout.contentW * fraction, layout.contentH);
+  ctx.clip();
+  ctx.drawImage(
+    before,
+    src.x * beforeScaleX,
+    src.y * beforeScaleY,
+    src.w * beforeScaleX,
+    src.h * beforeScaleY,
+    layout.contentX,
+    layout.contentY,
+    layout.contentW,
+    layout.contentH,
+  );
+  ctx.restore();
+
+  // Divider + handle.
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.92)";
+  ctx.lineWidth = 2.5;
+  ctx.shadowColor = "rgba(0,0,0,0.45)";
+  ctx.shadowBlur = 6;
+  ctx.beginPath();
+  ctx.moveTo(dividerX, layout.contentY);
+  ctx.lineTo(dividerX, layout.contentY + layout.contentH);
+  ctx.stroke();
+  if ((style.compareMode ?? "split") === "slider") {
+    const cy = layout.contentY + layout.contentH / 2;
+    ctx.beginPath();
+    ctx.arc(dividerX, cy, 17, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#111827";
+    ctx.lineWidth = 2;
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(dividerX + dir * 3, cy - 6);
+      ctx.lineTo(dividerX + dir * 9, cy);
+      ctx.lineTo(dividerX + dir * 3, cy + 6);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Below the device status bar / dynamic island when there is one.
+  const labelY = layout.contentY + (isDeviceFrame(style.windowFrame) && style.statusBar ? 52 : 16);
+  drawCompareLabel(ctx, "Before", layout.contentX + 16, labelY, family, "left");
+  drawCompareLabel(ctx, "After", layout.contentX + layout.contentW - 16, labelY, family, "right");
+}
+
+function drawCompareLabel(
+  ctx: DrawCtx,
+  text: string,
+  x: number,
+  y: number,
+  family: string,
+  align: "left" | "right",
+): void {
+  ctx.save();
+  ctx.font = `600 14px ${family}`;
+  const width = ctx.measureText(text).width + 22;
+  const left = align === "left" ? x : x - width;
+  roundedRect(ctx, left, y, width, 28, 9);
+  ctx.fillStyle = "rgba(9,10,16,0.78)";
+  ctx.fill();
+  ctx.fillStyle = "#f8fafc";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, left + width / 2, y + 14.5);
+  ctx.restore();
+}
+
+/** Notch/dynamic island or camera hole, status bar, home indicator. */
+function drawDeviceDetails(
+  ctx: DrawCtx,
+  layout: WindowLayout,
+  style: CompositeStyle,
+  family: string,
+): void {
+  const { contentX: x, contentY: y, contentW: w, contentH: h } = layout;
+  const frame = style.windowFrame;
+  ctx.save();
+
+  if (style.statusBar) {
+    // Scrim so the status bar reads over any page.
+    const scrimH = frame === "tablet" ? 34 : 40;
+    const gradient = ctx.createLinearGradient(0, y, 0, y + scrimH);
+    gradient.addColorStop(0, "rgba(0,0,0,0.34)");
+    gradient.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(x, y, w, scrimH);
+    ctx.font = `600 ${frame === "tablet" ? 13 : 14}px ${family}`;
+    ctx.fillStyle = "#ffffff";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillText("9:41", x + (frame === "iphone" ? 26 : 20), y + scrimH / 2);
+    drawStatusIcons(ctx, x + w - 20, y + scrimH / 2);
+  }
+
+  if (frame === "iphone") {
+    // Dynamic island.
+    const islandW = clamp(w * 0.3, 84, 124);
+    const islandH = 26;
+    roundedRect(ctx, x + (w - islandW) / 2, y + 10, islandW, islandH, islandH / 2);
+    ctx.fillStyle = "#000000";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + w / 2 + islandW / 2 - 16, y + 10 + islandH / 2, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#1e293b";
+    ctx.fill();
+  } else if (frame === "android") {
+    // Punch-hole camera, top centre.
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + 18, 8, 0, Math.PI * 2);
+    ctx.fillStyle = "#000000";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + 18, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#1e293b";
+    ctx.fill();
+  } else if (frame === "tablet") {
+    // Camera in the top bezel.
+    ctx.beginPath();
+    ctx.arc(layout.x + layout.w / 2, layout.y + layout.insets.top / 2, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#27272a";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(layout.x + layout.w / 2, layout.y + layout.insets.top / 2, 2, 0, Math.PI * 2);
+    ctx.fillStyle = "#3b82f6";
+    ctx.fill();
+  }
+
+  if (frame !== "tablet") {
+    // Home indicator.
+    const indicatorW = clamp(w * 0.36, 90, 150);
+    roundedRect(ctx, x + (w - indicatorW) / 2, y + h - 16, indicatorW, 5, 2.5);
+    ctx.fillStyle = "rgba(255,255,255,0.75)";
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawStatusIcons(ctx: DrawCtx, right: number, cy: number): void {
+  ctx.save();
+  ctx.fillStyle = "#ffffff";
+  // Signal bars.
+  for (let i = 0; i < 4; i++) {
+    const barH = 4 + i * 2.2;
+    ctx.fillRect(right - 62 + i * 5, cy + 6 - barH, 3, barH);
+  }
+  // Wifi arcs (simplified fan).
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1.8;
+  for (const r of [4, 7.5]) {
+    ctx.beginPath();
+    ctx.arc(right - 32, cy + 5, r, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(right - 32, cy + 5, 1.6, 0, Math.PI * 2);
+  ctx.fill();
+  // Battery.
+  roundedRect(ctx, right - 22, cy - 5, 20, 10, 3);
+  ctx.strokeStyle = "rgba(255,255,255,0.7)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillRect(right - 20, cy - 3, 13, 6);
+  ctx.fillRect(right - 1, cy - 2, 2, 4);
+  ctx.restore();
+}
+
+/** Side buttons protruding from the bezel. */
+function drawDeviceButtons(ctx: DrawCtx, layout: WindowLayout, style: CompositeStyle): void {
+  if (style.windowFrame === "tablet") return;
+  ctx.save();
+  ctx.fillStyle = "#27272a";
+  const unit = Math.max(0.6, layout.contentW / 393);
+  // Volume buttons (left) and power (right).
+  roundedRect(ctx, layout.x - 3 * unit, layout.y + layout.h * 0.18, 3 * unit, 52 * unit, 1.5 * unit);
+  ctx.fill();
+  roundedRect(ctx, layout.x - 3 * unit, layout.y + layout.h * 0.18 + 62 * unit, 3 * unit, 52 * unit, 1.5 * unit);
+  ctx.fill();
+  roundedRect(ctx, layout.x + layout.w, layout.y + layout.h * 0.2, 3 * unit, 78 * unit, 1.5 * unit);
+  ctx.fill();
+  ctx.restore();
 }

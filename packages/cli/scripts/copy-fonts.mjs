@@ -10,3 +10,10 @@ const target = path.join(packageRoot, "dist/fonts");
 
 await cp(source, target, { recursive: true });
 console.log("fonts: bundled caption fonts copied to dist/fonts");
+
+// Same for the encoder's bundled SFX (click/keystroke WAVs + license),
+// which the bundled encoder looks for at dist/assets/sfx.
+const sfxSource = path.resolve(packageRoot, "../encoder/assets/sfx");
+const sfxTarget = path.join(packageRoot, "dist/assets/sfx");
+await cp(sfxSource, sfxTarget, { recursive: true });
+console.log("sfx: bundled click/key WAVs copied to dist/assets/sfx");

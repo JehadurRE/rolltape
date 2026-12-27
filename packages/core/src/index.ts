@@ -1,6 +1,7 @@
 export {
   COMMANDS,
   DEFAULTS,
+  DEVICE_PRESETS,
   MAX_ACTION_MS,
   MAX_TAPE_MS,
   SET_KEYS,
@@ -38,6 +39,19 @@ export type {
   WebmCodecName,
   WindowFrameName,
   ZoomMark,
+  AudioKind,
+  AudioStatement,
+  AudioTrack,
+  CardMark,
+  CardSpec,
+  ChapterMark,
+  ChapterStatement,
+  CompareMode,
+  CompareStatement,
+  DeviceName,
+  MotionName,
+  OutroCardStatement,
+  TitleCardStatement,
 } from "./ast.js";
 export { TapeError, TapeValidationError, formatTapeError, formatTapeIssues, suggest } from "./errors.js";
 export { isBlankOrComment, lex, stripComment } from "./lexer.js";
@@ -57,7 +71,9 @@ export {
   isBackground,
   isFontFile,
   isLocale,
+  isDeviceFrame,
   isUrl,
+  normalizeFrame,
   normalizeKey,
   parseAspect,
   tapeFileRefLabel,

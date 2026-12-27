@@ -33,6 +33,14 @@ for (const font of ["NotoSansBengali-Regular.ttf", "NotoSansBengali-SemiBold.ttf
   }
 }
 
+for (const asset of ["click.wav", "key.wav", "README.md"]) {
+  try {
+    await access(path.join(root, "dist/assets/sfx", asset));
+  } catch {
+    failures.push(`dist/assets/sfx/${asset} is missing (bundled SFX must ship with the CLI)`);
+  }
+}
+
 if (failures.length > 0) {
   console.error(failures.map((line) => `bundle: ${line}`).join("\n"));
   process.exit(1);

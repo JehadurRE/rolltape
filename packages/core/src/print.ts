@@ -66,6 +66,20 @@ export function printStatement(statement: Statement): string {
     }
     case "mockHar":
       return `MockHar ${quoteTape(statement.file)}`;
+    case "titleCard":
+    case "outroCard": {
+      const name = statement.type === "titleCard" ? "TitleCard" : "OutroCard";
+      const subtitle = statement.subtitle !== undefined ? ` ${quoteTape(statement.subtitle)}` : "";
+      return `${name} ${quoteTape(statement.title)}${subtitle} ${formatDuration(statement.durationMs)}`;
+    }
+    case "chapter":
+      return `Chapter ${quoteTape(statement.name)}`;
+    case "audio": {
+      const kind = statement.kind === "voice" ? " kind=voice" : "";
+      return `Audio ${quoteTape(statement.file)} volume=${statement.volume} fade=${formatDuration(statement.fadeMs)}${kind}`;
+    }
+    case "compare":
+      return `Compare ${quoteTape(statement.file)}`;
     default:
       return "";
   }

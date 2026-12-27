@@ -3,7 +3,9 @@ import type {
   AspectPreset,
   CaptionStyleName,
   ColorSchemeName,
+  CompareMode,
   CursorStyle,
+  MotionName,
   TapeConfig,
   WindowFrameName,
 } from "@rolltape/core";
@@ -34,6 +36,13 @@ export interface CompositeStyle {
   font?: CustomFont;
   fontLoc?: { line: number; column: number };
   tapeFile?: string;
+  /** Device status bar (time/signal/battery) inside device frames. */
+  statusBar: boolean;
+  motion: MotionName;
+  compareMode: CompareMode;
+  followCursor: boolean;
+  /** Before-state image for Compare, already resolved/recorded by the CLI. */
+  compareImage?: string;
 }
 
 export function styleFromConfig(
@@ -58,6 +67,10 @@ export function styleFromConfig(
     aspect: config.aspect,
     aspects: [...config.aspects],
     tapeFile: config.file,
+    statusBar: config.statusBar ?? true,
+    motion: config.motion ?? "smooth",
+    compareMode: config.compareMode ?? "split",
+    followCursor: config.followCursor ?? false,
   };
   if (config.font) {
     style.font = isFontFile(config.font)
@@ -78,7 +91,39 @@ export function styleFromConfig(
 export function chromeHeight(frame: WindowFrameName): number {
   if (frame === "none") return 0;
   if (frame === "browser") return 58;
+  if (frame === "iphone" || frame === "android") return DEVICE_BEZEL.phone;
+  if (frame === "tablet") return DEVICE_BEZEL.tablet;
   return 42;
+}
+
+/** Bezel thickness (CSS px) around a device screen. */
+export const DEVICE_BEZEL = { phone: 12, tablet: 20 } as const;
+
+export interface FrameInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * Space the frame takes around the page. Window chrome is top-only;
+ * device frames wrap the screen in a bezel on every side.
+ */
+export function frameInsets(frame: WindowFrameName): FrameInsets {
+  if (frame === "iphone" || frame === "android") {
+    const bezel = DEVICE_BEZEL.phone;
+    return { top: bezel, right: bezel, bottom: bezel, left: bezel };
+  }
+  if (frame === "tablet") {
+    const bezel = DEVICE_BEZEL.tablet;
+    return { top: bezel, right: bezel, bottom: bezel, left: bezel };
+  }
+  return { top: chromeHeight(frame), right: 0, bottom: 0, left: 0 };
+}
+
+export function isDeviceFrame(frame: WindowFrameName): boolean {
+  return frame === "iphone" || frame === "android" || frame === "tablet";
 }
 
 export function outputSize(
@@ -88,8 +133,9 @@ export function outputSize(
   height: number;
 } {
   const scale = style.scale ?? 1;
-  let width = (style.pageWidth + style.padding * 2) * scale;
-  let height = (style.pageHeight + style.padding * 2 + chromeHeight(style.windowFrame)) * scale;
+  const insets = frameInsets(style.windowFrame);
+  let width = (style.pageWidth + style.padding * 2 + insets.left + insets.right) * scale;
+  let height = (style.pageHeight + style.padding * 2 + insets.top + insets.bottom) * scale;
   if (width % 2 === 1) width += 1;
   if (height % 2 === 1) height += 1;
   return { width, height };

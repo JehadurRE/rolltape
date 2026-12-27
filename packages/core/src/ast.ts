@@ -22,6 +22,11 @@ export const COMMANDS = [
   "Upload",
   "Mock",
   "MockHar",
+  "TitleCard",
+  "OutroCard",
+  "Chapter",
+  "Audio",
+  "Compare",
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -52,6 +57,12 @@ export const SET_KEYS = [
   "Aspect",
   "Aspects",
   "Font",
+  "Device",
+  "StatusBar",
+  "Sound",
+  "Motion",
+  "Compare",
+  "FollowCursor",
 ] as const;
 
 export type SetKey = (typeof SET_KEYS)[number];
@@ -188,6 +199,41 @@ export interface MockHarStatement extends Located {
   file: string;
 }
 
+export interface TitleCardStatement extends Located {
+  type: "titleCard";
+  title: string;
+  subtitle?: string;
+  durationMs: number;
+}
+
+export interface OutroCardStatement extends Located {
+  type: "outroCard";
+  title: string;
+  subtitle?: string;
+  durationMs: number;
+}
+
+export interface ChapterStatement extends Located {
+  type: "chapter";
+  name: string;
+}
+
+export type AudioKind = "music" | "voice";
+
+export interface AudioStatement extends Located {
+  type: "audio";
+  file: string;
+  volume: number;
+  fadeMs: number;
+  kind: AudioKind;
+}
+
+export interface CompareStatement extends Located {
+  type: "compare";
+  /** Before-state image (.png/.jpg/.webp) or a .tape recorded for its last frame. */
+  file: string;
+}
+
 export type Statement =
   | OutputStatement
   | SetStatement
@@ -208,7 +254,12 @@ export type Statement =
   | VariantStatement
   | UploadStatement
   | MockStatement
-  | MockHarStatement;
+  | MockHarStatement
+  | TitleCardStatement
+  | OutroCardStatement
+  | ChapterStatement
+  | AudioStatement
+  | CompareStatement;
 
 export interface TapeDocument {
   file: string;
@@ -219,7 +270,39 @@ export interface TapeDocument {
 export type ScrollDirection = "up" | "down" | "left" | "right";
 
 export type ThemeName = "light" | "dark" | "both";
-export type WindowFrameName = "macos" | "browser" | "none";
+export type WindowFrameName = "macos" | "browser" | "none" | "iphone" | "android" | "tablet";
+export type DeviceName = "iphone-15" | "pixel-8" | "ipad";
+export type MotionName = "smooth" | "spring";
+export type CompareMode = "split" | "slider";
+
+/** Set Device presets: viewport (CSS px), matching frame, capture density. */
+export const DEVICE_PRESETS: Record<
+  DeviceName,
+  { width: number; height: number; frame: WindowFrameName; scale: number; playwrightDevice: string }
+> = {
+  // Screen sizes (not the shorter in-browser viewport Playwright reports),
+  // so the composited device frame has real phone proportions. The
+  // recorder still takes user agent / touch / isMobile from Playwright's
+  // `devices` entry named here.
+  "iphone-15": { width: 393, height: 852, frame: "iphone", scale: 3, playwrightDevice: "iPhone 15" },
+  "pixel-8": { width: 412, height: 915, frame: "android", scale: 3, playwrightDevice: "Pixel 8" },
+  ipad: { width: 810, height: 1080, frame: "tablet", scale: 2, playwrightDevice: "iPad (gen 7)" },
+};
+
+export interface CardSpec {
+  title: string;
+  subtitle?: string;
+  durationMs: number;
+  loc: SourceSpan;
+}
+
+export interface AudioTrack {
+  file: string;
+  volume: number;
+  fadeMs: number;
+  kind: AudioKind;
+  loc: SourceSpan;
+}
 export type CursorStyle = "smooth" | "none";
 export type CaptionStyleName = "lower-third" | "subtitle" | "minimal";
 export type ColorSchemeName = "light" | "dark" | "no-preference";
@@ -265,7 +348,8 @@ export type Action =
       delayMs: number;
       loc: SourceSpan;
     }
-  | { kind: "mockHar"; file: string; loc: SourceSpan };
+  | { kind: "mockHar"; file: string; loc: SourceSpan }
+  | { kind: "chapter"; name: string; loc: SourceSpan };
 
 export interface VariantAxis {
   name: string;
@@ -305,6 +389,22 @@ export interface TapeConfig {
   /** Set Font value: a font file relative to the tape, or an installed family. */
   font?: string;
   fontLoc?: SourceSpan;
+  /** Set Device preset, when one was declared. */
+  device?: DeviceName;
+  /** Draw the device status bar (time, signal, battery). Default true. */
+  statusBar: boolean;
+  /** Set Sound on: mix click/keystroke SFX into MP4/WebM. */
+  sound: boolean;
+  /** Camera motion: current easing (smooth, default) or spring. */
+  motion: MotionName;
+  /** Compare <before> layout. Default split. */
+  compareMode: CompareMode;
+  /** While zoomed, keep following the cursor (spring/smooth camera). */
+  followCursor: boolean;
+  titleCard?: CardSpec;
+  outroCard?: CardSpec;
+  audio: AudioTrack[];
+  compare?: { file: string; loc: SourceSpan };
   outputs: OutputSpec[];
   actions: Action[];
   masks: string[];
@@ -369,6 +469,17 @@ export interface KeyMark {
   combo: string;
 }
 
+export interface ChapterMark {
+  t: number;
+  name: string;
+}
+
+export interface CardMark {
+  title: string;
+  subtitle?: string;
+  durationMs: number;
+}
+
 export interface FrameRef {
   t: number;
   file: string;
@@ -391,6 +502,12 @@ export interface RecordingTimeline {
   /** Capture density the frames were recorded at (deviceScaleFactor). */
   scale: number;
   keys: KeyMark[];
+  /** Chapter marks on the virtual clock (title-card offset included). */
+  chapters?: ChapterMark[];
+  titleCard?: CardMark;
+  outroCard?: CardMark;
+  /** Typed-character timestamps, for keystroke SFX. */
+  typed?: { t: number }[];
   posterTimes: number[];
   locale: string;
   colorScheme: ColorSchemeName;
@@ -421,6 +538,12 @@ export const DEFAULTS = {
   zoomDurationMs: 1000,
   highlightDurationMs: 1600,
   dragDurationMs: 900,
+  cardDurationMs: 2000,
+  statusBar: true,
+  sound: false,
+  motion: "smooth" as MotionName,
+  compareMode: "split" as CompareMode,
+  followCursor: false,
 };
 
 export const MAX_ACTION_MS = 30_000;

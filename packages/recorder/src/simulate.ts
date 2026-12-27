@@ -55,7 +55,7 @@ export function simulateTimeline(options: {
     height: config.height,
     durationMs: 0,
     frames: [],
-    pointer: [{ t: 0, x: config.width / 2, y: config.height / 2 }],
+    pointer: [{ t: config.titleCard?.durationMs ?? 0, x: config.width / 2, y: config.height / 2 }],
     clicks: [],
     captions: [],
     zooms: [],
@@ -63,12 +63,31 @@ export function simulateTimeline(options: {
     drags: [],
     scale: config.scale,
     keys: [],
+    chapters: [],
+    typed: [],
     posterTimes: [],
     locale: config.locale,
     colorScheme: config.colorScheme ?? effectiveColorScheme(config),
   };
 
-  let t = 0;
+  // Title/outro cards live on the virtual clock: every mark below is
+  // offset by the title card, and the outro extends the duration, so
+  // captions, chapters, and SFX timestamps line up with the composite.
+  if (config.titleCard) {
+    timeline.titleCard = {
+      title: config.titleCard.title,
+      durationMs: config.titleCard.durationMs,
+      ...(config.titleCard.subtitle !== undefined ? { subtitle: config.titleCard.subtitle } : {}),
+    };
+  }
+  if (config.outroCard) {
+    timeline.outroCard = {
+      title: config.outroCard.title,
+      durationMs: config.outroCard.durationMs,
+      ...(config.outroCard.subtitle !== undefined ? { subtitle: config.outroCard.subtitle } : {}),
+    };
+  }
+  let t = config.titleCard?.durationMs ?? 0;
   let x = config.width / 2;
   let y = config.height / 2;
   let stateIndex = 0;
@@ -121,6 +140,7 @@ export function simulateTimeline(options: {
         }
         for (const _char of action.text) {
           t += action.delayMs;
+          timeline.typed!.push({ t });
           take();
         }
         break;
@@ -212,6 +232,9 @@ export function simulateTimeline(options: {
         take();
         t += TIMING.uploadHold;
         break;
+      case "chapter":
+        timeline.chapters!.push({ t, name: action.name });
+        break;
       case "mock":
       case "mockHar":
         // Network stubbing captures no state and takes no virtual time.
@@ -225,7 +248,7 @@ export function simulateTimeline(options: {
     throw new Error(`capture produced ${states.length} states but the timeline consumed ${stateIndex}.`);
   }
 
-  timeline.durationMs = Math.max(t, 1);
+  timeline.durationMs = Math.max(t + (config.outroCard?.durationMs ?? 0), 1);
   if (timeline.frames.length === 0) {
     throw new Error("tape did not capture any frames. Add a Goto.");
   }

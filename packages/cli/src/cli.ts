@@ -38,7 +38,7 @@ export function buildProgram(): Command {
     .command("check")
     .description("Validate .tape syntax and options")
     .argument("<file>", "tape file")
-    .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font paths outside the tape directory (trusted local use)")
+    .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font/Audio/Compare paths outside the tape directory (trusted local use)")
     .action(async (file: string, opts: { allowOutsidePaths?: boolean }) => {
       const summary = await checkFile(file, { allowOutsidePaths: opts.allowOutsidePaths });
       console.log(`${pc.green("ok")}  ${path.resolve(file)}`);
@@ -104,7 +104,7 @@ export function buildProgram(): Command {
     .option("--format <list>", "override outputs, for example gif,mp4,png,apng,srt,vtt")
     .option("--max-size <size>", "GIF size budget, for example 2MB (overrides Set MaxSize)")
     .option("--no-cache", "re-record even when the raw capture is cached")
-    .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font paths outside the tape directory (trusted local use)")
+    .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font/Audio/Compare paths outside the tape directory (trusted local use)")
     .option("--variant <pair...>", "render one matrix cell, for example theme=dark")
     .option("--verbose", "print capture and composite progress")
     .option("--watch", "re-render whenever the tape changes, and serve a preview of the latest output")

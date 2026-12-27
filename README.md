@@ -45,7 +45,7 @@ Caption "The chart follows the name" 2.15s
 
 The real cursor is never recorded. Timing lives on a virtual clock, so a new background, caption, highlight, or zoom re-composites from cached frames. Capture is retina by default (`Set Scale 2`); `Set Scale 1` writes CSS-pixel output and `Set Scale 3` goes denser still.
 
-One recording can write every format a launch needs — GIF, MP4 (H.264 High profile, faststart), WebM (VP9 or AV1), animated WebP, APNG, a PNG poster, and `.srt`/`.vtt` caption sidecars — at the native size or on 16:9, 1:1, 9:16, and 4:3 canvases. Tapes can also `Upload` a file into a hidden file input and `Mock` API responses, so demos record deterministically offline and in CI. See [`examples/upload/`](examples/upload/), [`examples/mock/`](examples/mock/), and [`examples/formats/`](examples/formats/).
+One recording can write every format a launch needs — GIF, MP4 (H.264 High profile, faststart), WebM (VP9 or AV1), animated WebP, APNG, a PNG poster, and `.srt`/`.vtt` caption sidecars — at the native size or on 16:9, 1:1, 9:16, and 4:3 canvases. Tapes can also `Upload` a file into a hidden file input and `Mock` API responses, so demos record deterministically offline and in CI. See [`examples/upload/`](examples/upload/), [`examples/mock/`](examples/mock/), and [`examples/formats/`](examples/formats/). Device frames (`Set Device iphone-15`), title/outro cards, chapters, click/keystroke sound, music/voiceover mixing, a spring camera, and before/after `Compare` are in [`examples/device/`](examples/device/).
 
 ## Quick start
 
@@ -233,7 +233,7 @@ flowchart LR
 
 The recorder captures the page without a cursor. The compositor draws the backdrop, window chrome, cubic-bezier cursor, click ripples, zoom, captions, and the optional `made with rolltape` mark. The encoder writes the files.
 
-The cache key is the viewport, `Scale`, locale, color scheme, mask selectors, and the actions that change the page (including `Drag` endpoints, the `Highlight` target, `Upload` file contents, and `Mock`/`MockHar` fixtures). `Caption`, `Sleep`, zoom amount, highlight duration, `Background`, `Padding`, `WindowFrame`, `Cursor`, `Font`, `Aspect`, and the encoder quality settings are applied after capture. Editing them does not require a new browser run when `.rolltape/cache` is warm.
+The cache key is the viewport, `Scale`, locale, color scheme, mask selectors, the `Set Device` preset (mobile user agent and touch), and the actions that change the page (including `Drag` endpoints, the `Highlight` target, `Upload` file contents, and `Mock`/`MockHar` fixtures). `Caption`, `Sleep`, zoom amount, highlight duration, `Background`, `Padding`, `WindowFrame`, `Cursor`, `Font`, `Aspect`, title/outro cards, chapters, `Audio`, `Compare`, `Sound`, `Motion`, and the encoder quality settings are applied after capture. Editing them does not require a new browser run when `.rolltape/cache` is warm. Encoded outputs are cached too (`.rolltape/encoded`): an unchanged tape skips compositing, and an audio edit re-encodes from the cached capture without re-compositing visual frames.
 
 ## Tape reference
 
@@ -267,6 +267,11 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `Upload` | `Upload <target> <file> [file...]` | Set files on an `<input type="file">`, hidden inputs included — the styled-button file picker pattern. Paths are relative to the tape file, must exist, and must stay inside the tape directory (see below). Captures one state after the files land. |
 | `Mock` | `Mock <METHOD\|*> <urlPattern> <status> [json\|fixture] [delay=<duration>]` | Stub a network route. The body is inline JSON or a fixture file relative to the tape. Declared before `Goto`, it is installed before navigation; a later `Mock` applies from that point. Captures no state. |
 | `MockHar` | `MockHar <file.har>` | Replay recorded responses from a HAR file relative to the tape. Unmatched requests fall through to the network. |
+| `TitleCard` | `TitleCard "<title>" ["<subtitle>"] [duration]` | Prepend a title card (backdrop + title/subtitle, caption font stack, so Bangla does not tofu) on the virtual clock. Default duration is 2s, maximum 30s. One per tape. |
+| `OutroCard` | `OutroCard "<title>" ["<subtitle>"] [duration]` | Append an outro card after the recording. Default duration is 2s. One per tape. |
+| `Chapter` | `Chapter "<name>"` | Mark a chapter here. Emitted as MP4 chapter metadata and as `chapter-N` cues in the `.vtt` sidecar; times include any title card. |
+| `Audio` | `Audio <file> [volume=0.3] [fade=1s] [kind=music\|voice]` | Mix background music or a voiceover into MP4 (AAC) and WebM (Opus); GIF/WebP/APNG ignore audio. `fade` is fade in and out. Music ducks under `kind=voice` (`sidechaincompress`), and the mix is `loudnorm`ed to about -16 LUFS. Repeat for music + voice. Path is confined to the tape directory. |
+| `Compare` | `Compare <before.png\|before.tape>` | Before/after: a before image, or a `.tape` recorded for its last frame, shown beside the recording with Before/After labels. Layout is `Set Compare`. Path is confined to the tape directory. |
 | `Variant` | `Variant <name=a,b> [name=a,b...]` | Render every combination. Each `Goto` receives `rt.<name>` query parameters. Output names gain a suffix such as `launch-dark-bn.png`. |
 
 `theme` values are `light` and `dark`. `locale` is a BCP 47 tag such as `en` or `bn`. `Set Theme both` is the same theme axis as `Variant theme=light,dark`. Variant suffixes apply to caption sidecars too: `demo-dark-bn.srt`.
@@ -280,7 +285,7 @@ Goto http://localhost:3000
 Upload "#file-input" demo/sample.docx
 ```
 
-`Mock` makes a demo deterministic when the real API is down, slow, or not safe to call from CI: the response comes from the tape, so the recording is the same offline. Fixture contents are part of the capture cache key — edit the fixture and the next render re-records. **Fixtures must not contain real tokens or secrets**; they are committed next to the tape. rolltape never logs request headers. `Upload` is for flows behind a hidden file input, such as a `.docx` converter: name the input and the file, and the page reacts as if a user picked it. Files a tape reads (`Upload`, `Mock` fixtures, `MockHar`, a `Set Font` file) are confined to the tape's directory by default — `..`, absolute paths outside it, and symlinks pointing out are positioned errors, so an untrusted tape cannot read arbitrary host files. Trusted local tapes can opt out with `rolltape demo.tape --allow-outside-paths` (also on `rolltape check`); the GitHub Action has no opt-out.
+`Mock` makes a demo deterministic when the real API is down, slow, or not safe to call from CI: the response comes from the tape, so the recording is the same offline. Fixture contents are part of the capture cache key — edit the fixture and the next render re-records. **Fixtures must not contain real tokens or secrets**; they are committed next to the tape. rolltape never logs request headers. `Upload` is for flows behind a hidden file input, such as a `.docx` converter: name the input and the file, and the page reacts as if a user picked it. Files a tape reads (`Upload`, `Mock` fixtures, `MockHar`, a `Set Font` file, `Audio`, `Compare`) are confined to the tape's directory by default — `..`, absolute paths outside it, and symlinks pointing out are positioned errors, so an untrusted tape cannot read arbitrary host files. Trusted local tapes can opt out with `rolltape demo.tape --allow-outside-paths` (also on `rolltape check`); the GitHub Action has no opt-out.
 
 ### Settings
 
@@ -295,7 +300,13 @@ Upload "#file-input" demo/sample.docx
 | `Locale` | BCP 47 tag | `en-US` | Browser locale passed to Playwright. `en` is sent as `en-US`, `bn` as `bn-BD`. |
 | `Background` | color or `linear-gradient()` | theme backdrop | Padding behind the window. See the two presets below. |
 | `Padding` | 0–400 | `72` | Pixels of backdrop around the window. |
-| `WindowFrame` | `macos`, `browser`, `none` | `macos` | Chrome drawn around the page. `mac` and `osx` mean `macos`. `chrome` means `browser`. |
+| `WindowFrame` | `macos`, `browser`, `none`, `iphone`, `android`, `tablet` | `macos` | Chrome drawn around the page. `mac`/`osx` mean `macos`, `chrome` means `browser`. Device frames draw a bezel, rounded screen, dynamic island (iPhone) or camera hole (Android/tablet), home indicator, and side buttons. |
+| `Device` | `iphone-15`, `pixel-8`, `ipad` | none | Preset: viewport 393×852 / 412×915 / 810×1080, the matching device frame, capture density, padding 48, cursor off, and Playwright's mobile user agent, touch, and `isMobile` for that device. Explicit `Width`/`Height`/`Scale`/`WindowFrame`/`Cursor`/`Padding` win in any order. |
+| `StatusBar` | `true`, `false` | `true` | Time, signal, and battery drawn inside device frames. |
+| `Sound` | `on`, `off` | `off` | Mix subtle bundled click and keystroke sounds at click and typed-character timestamps (MP4/WebM only). The WAVs are procedurally generated and CC0 (`packages/encoder/assets/sfx`). |
+| `Motion` | `smooth`, `spring` | `smooth` | Camera motion. `smooth` is the original easing; `spring` is a critically damped spring (no overshoot) for zoom center and scale. |
+| `Compare` | `split`, `slider` | `split` | `Compare` layout: fixed side-by-side split, or a divider that sweeps across the frame. |
+| `FollowCursor` | `true`, `false` | `false` | While zoomed, keep the camera following the cursor instead of holding the zoom target. |
 | `Cursor` | `smooth`, `none` | `smooth` | Synthetic cursor. `off` and `hidden` mean `none`. |
 | `AutoZoom` | `true`, `false` | `true` | Zoom toward clicks and typing. |
 | `ZoomScale` | 1–4 | `1.5` | How far auto-zoom pushes in. |
@@ -330,12 +341,12 @@ One `Output` line can name every format; they all come from the same recording a
 | Format | Encoding | Reach for it when |
 | --- | --- | --- |
 | `.gif` | Two-pass palette, colour/fps/width ladder inside `MaxSize` | README and PR comments, where video does not autoplay everywhere. |
-| `.mp4` | H.264 High profile, `yuv420p`, `+faststart` (moov before mdat) | Social posts and anywhere a player streams the file. |
-| `.webm` | VP9 by default, AV1 with `Set WebmCodec av1` | Web embeds that want smaller files than MP4. AV1 encodes slowly. |
+| `.mp4` | H.264 High profile, `yuv420p`, `+faststart` (moov before mdat); AAC audio and chapter metadata when the tape declares them | Social posts and anywhere a player streams the file. |
+| `.webm` | VP9 by default, AV1 with `Set WebmCodec av1`; Opus audio when the tape declares it | Web embeds that want smaller files than MP4. AV1 encodes slowly. |
 | `.webp` | Animated WebP at `Set WebpQuality` | Web pages that accept WebP; keeps retina frames. |
 | `.apng` | Animated PNG, loops forever | Places that reject GIF/WebP but render PNG. Files are large. |
 | `.png` | Poster frame (last `Screenshot`, else 72% of the duration) | Thumbnails, baselines, social cards. |
-| `.srt` / `.vtt` | Caption cues with the burned-in timing; overlaps end when the next caption starts | Uploading captions beside an MP4/WebM, or accessibility review. UTF-8, no BOM. |
+| `.srt` / `.vtt` | Caption cues with the burned-in timing; overlaps end when the next caption starts. `.vtt` also carries `chapter-N` cues for `Chapter` marks | Uploading captions beside an MP4/WebM, or accessibility review. UTF-8, no BOM. |
 
 ### Privacy masks
 
@@ -380,7 +391,7 @@ With `--watch`, the preview at `http://127.0.0.1:4317/` shows every output of th
 
 ## How it compares
 
-rolltape records a web page. It does not record native windows or audio.
+rolltape records a web page. It does not record native windows, and it does not capture page audio — `Audio` and `Set Sound` mix sound in during encoding.
 
 | | rolltape | Screen Studio | Playwright video | Charm VHS |
 | --- | --- | --- | --- | --- |

@@ -21,6 +21,7 @@ function summary(file: string): RenderSummary {
       },
     ],
     fromCache: [false],
+    encodedFromCache: [false],
     variants: ["default"],
   };
 }
