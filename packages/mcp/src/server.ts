@@ -27,7 +27,7 @@ function failureText(error: unknown): string {
 }
 
 export function createRolltapeServer(deps: RolltapeMcpDeps = {}): McpServer {
-  const server = new McpServer({ name: "rolltape", version: "0.4.0" });
+  const server = new McpServer({ name: "rolltape", version: "0.5.0" });
   const cwd = deps.cwd ?? process.cwd();
 
   server.registerTool(

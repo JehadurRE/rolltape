@@ -1,6 +1,6 @@
 {
   "name": "@rolltape/action",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "GitHub Action that renders rolltape demos and comments on the pull request.",
   "type": "module",
   "private": true,
