@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 ### Added
 
@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Tape file paths are confined to the tape directory by default: `Upload`, `Mock` fixtures, `MockHar`, and a `Set Font` file must resolve inside the tape's folder (symlinks included), so an untrusted tape cannot read arbitrary host files. Trusted local tapes can opt out with `--allow-outside-paths` (CLI `run`/`check`, MCP `allowOutsidePaths`); the GitHub Action has no opt-out. Escapes are positioned errors naming the directive.
+- A `Set Font` file that exists but cannot be registered (corrupt or unreadable) now fails with an error naming the font path, instead of silently falling back to another face.
 - Capture cache version 2: the fingerprint now includes `Upload`/`Mock`/`MockHar` file contents, so old caches are ignored once and re-recorded.
 
 ## 0.3.1

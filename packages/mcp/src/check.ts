@@ -5,6 +5,8 @@ import {
   expandVariants,
   formatTapeError,
   parseTape,
+  resolveTapeFilePath,
+  tapeFileRefLabel,
   tapeFileRefs,
   TapeError,
   TapeValidationError,
@@ -12,7 +14,12 @@ import {
 } from "@rolltape/core";
 import type { CheckResult, Diagnostic } from "./types.js";
 
-export async function checkTape(input: { tape?: string; path?: string; cwd?: string }): Promise<CheckResult> {
+export async function checkTape(input: {
+  tape?: string;
+  path?: string;
+  cwd?: string;
+  allowOutsidePaths?: boolean;
+}): Promise<CheckResult> {
   const cwd = input.cwd ?? process.cwd();
   const inline = input.tape?.trim();
   const filePath = input.path?.trim();
@@ -39,11 +46,15 @@ export async function checkTape(input: { tape?: string; path?: string; cwd?: str
     const doc = parseTape(source, file);
     const config = validateTape(doc);
     for (const ref of tapeFileRefs(config)) {
-      const resolved = path.resolve(path.dirname(path.resolve(file)), ref.file);
+      const resolved = resolveTapeFilePath(file, ref.file, {
+        allowOutsidePaths: input.allowOutsidePaths,
+        label: tapeFileRefLabel(ref.kind),
+        loc: ref.loc,
+      });
       try {
         await access(resolved);
       } catch {
-        throw new TapeError(`${ref.kind} file not found: ${ref.file} (looked for ${resolved}). Paths are relative to the tape file.`, {
+        throw new TapeError(`${tapeFileRefLabel(ref.kind)} not found: ${ref.file} (looked for ${resolved}). Paths are relative to the tape file.`, {
           file,
           line: ref.loc.line,
           column: ref.loc.column,

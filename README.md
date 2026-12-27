@@ -264,7 +264,7 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `Caption` | `Caption <text> [duration]` | Draw a caption. Default duration is 2s. Maximum 30s. |
 | `Mask` | `Mask <selector>` | Redact a CSS selector, on top of the automatic masks. |
 | `Screenshot` | `Screenshot [file]` | Write a PNG of the current composited frame. The last `Screenshot` also chooses the poster used by an `Output` `.png`. With no `Screenshot`, the poster is the frame at 72% of the duration. |
-| `Upload` | `Upload <target> <file> [file...]` | Set files on an `<input type="file">`, hidden inputs included — the styled-button file picker pattern. Paths are relative to the tape file and must exist. Captures one state after the files land. |
+| `Upload` | `Upload <target> <file> [file...]` | Set files on an `<input type="file">`, hidden inputs included — the styled-button file picker pattern. Paths are relative to the tape file, must exist, and must stay inside the tape directory (see below). Captures one state after the files land. |
 | `Mock` | `Mock <METHOD\|*> <urlPattern> <status> [json\|fixture] [delay=<duration>]` | Stub a network route. The body is inline JSON or a fixture file relative to the tape. Declared before `Goto`, it is installed before navigation; a later `Mock` applies from that point. Captures no state. |
 | `MockHar` | `MockHar <file.har>` | Replay recorded responses from a HAR file relative to the tape. Unmatched requests fall through to the network. |
 | `Variant` | `Variant <name=a,b> [name=a,b...]` | Render every combination. Each `Goto` receives `rt.<name>` query parameters. Output names gain a suffix such as `launch-dark-bn.png`. |
@@ -280,7 +280,7 @@ Goto http://localhost:3000
 Upload "#file-input" demo/sample.docx
 ```
 
-`Mock` makes a demo deterministic when the real API is down, slow, or not safe to call from CI: the response comes from the tape, so the recording is the same offline. Fixture contents are part of the capture cache key — edit the fixture and the next render re-records. **Fixtures must not contain real tokens or secrets**; they are committed next to the tape. rolltape never logs request headers. `Upload` is for flows behind a hidden file input, such as a `.docx` converter: name the input and the file, and the page reacts as if a user picked it.
+`Mock` makes a demo deterministic when the real API is down, slow, or not safe to call from CI: the response comes from the tape, so the recording is the same offline. Fixture contents are part of the capture cache key — edit the fixture and the next render re-records. **Fixtures must not contain real tokens or secrets**; they are committed next to the tape. rolltape never logs request headers. `Upload` is for flows behind a hidden file input, such as a `.docx` converter: name the input and the file, and the page reacts as if a user picked it. Files a tape reads (`Upload`, `Mock` fixtures, `MockHar`, a `Set Font` file) are confined to the tape's directory by default — `..`, absolute paths outside it, and symlinks pointing out are positioned errors, so an untrusted tape cannot read arbitrary host files. Trusted local tapes can opt out with `rolltape demo.tape --allow-outside-paths` (also on `rolltape check`); the GitHub Action has no opt-out.
 
 ### Settings
 

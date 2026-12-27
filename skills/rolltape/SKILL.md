@@ -48,7 +48,7 @@ Sleep 800ms
 - `Set Scale 1|2|3` is capture density (default `2`, retina). `Highlight "#chart" 1.6s` spotlights a target. `Drag "#card" "#done" 900ms` presses, moves, and releases between two targets in the same viewport.
 - Formats: one `Output` line can name `.gif .mp4 .webm .webp .png .apng .srt .vtt`. `Set Quality draft|standard|high`, `Set WebmCodec vp9|av1`, `Set WebpQuality 0-100`, `Set MaxSize 3MB` (GIF budget, alias of `MaxGifSize`). `Set Fps` goes to 60; GIFs cap at 15.
 - Canvases: `Set Aspect native|16:9|1:1|9:16|4:3` for the primary size, `Set Aspects 16:9,1:1,9:16` for extra suffixed copies. `Set Social true` still adds the 720×1280 MP4.
-- `Upload "#file-input" demo/sample.docx` sets a file on a hidden file input. Paths are relative to the tape and must exist.
+- `Upload "#file-input" demo/sample.docx` sets a file on a hidden file input. Paths are relative to the tape, must exist, and must stay inside the tape directory (`Upload`/`Mock`/`MockHar`/`Set Font` alike); `--allow-outside-paths` is the trusted-local opt-out.
 - `Mock POST "**/api/convert/**" 200 fixtures/convert.json` stubs an API deterministically (inline JSON and `delay=250ms` also work; `MockHar fixtures/session.har` replays a HAR). Declare mocks before `Goto` to stub from navigation. Fixtures must never contain real tokens.
 - `Set Font fonts/Display.ttf` (or an installed family) styles captions, title, key badges, and watermark, with script fallbacks kept. Changing it does not re-record.
 - While iterating, `rolltape demo.tape --watch` re-renders on every tape edit and previews the latest output locally.

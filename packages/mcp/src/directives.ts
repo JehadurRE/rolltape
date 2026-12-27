@@ -319,7 +319,7 @@ export function listDirectives(): DirectiveCatalog {
       "Sleep, Caption, Zoom, Highlight duration, Background, Padding, WindowFrame, and Cursor are applied in the composite. Changing them does not require a new browser recording when the capture cache is warm. Scale, Drag, and Highlight targets are part of the capture.",
       "Set Scale 2 (the default) captures at retina density; Set Scale 1 restores CSS-pixel output.",
       "A tape must contain a Goto and should stay under 120 seconds.",
-      "Upload, Mock fixtures, MockHar, and a Set Font file resolve relative to the tape file. Their contents are part of the capture cache key (Font is not: it is composite-only).",
+      "Upload, Mock fixtures, MockHar, and a Set Font file resolve relative to the tape file and must stay inside the tape directory (symlinks included); pass allowOutsidePaths / --allow-outside-paths only for trusted local tapes. Their contents are part of the capture cache key (Font is not: it is composite-only).",
       "Mock fixtures must not contain real tokens or secrets; rolltape never logs request headers.",
     ],
     example: EXAMPLE,

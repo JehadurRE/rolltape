@@ -1,4 +1,3 @@
-import path from "node:path";
 import type {
   AspectName,
   AspectPreset,
@@ -8,7 +7,7 @@ import type {
   TapeConfig,
   WindowFrameName,
 } from "@rolltape/core";
-import { isFontFile } from "@rolltape/core";
+import { isFontFile, resolveTapeFilePath } from "@rolltape/core";
 import type { CustomFont } from "./fonts.js";
 
 export interface CompositeStyle {
@@ -37,7 +36,10 @@ export interface CompositeStyle {
   tapeFile?: string;
 }
 
-export function styleFromConfig(config: TapeConfig): CompositeStyle {
+export function styleFromConfig(
+  config: TapeConfig,
+  options: { allowOutsidePaths?: boolean } = {},
+): CompositeStyle {
   const theme = config.theme === "light" ? "light" : "dark";
   const style: CompositeStyle = {
     pageWidth: config.width,
@@ -59,7 +61,13 @@ export function styleFromConfig(config: TapeConfig): CompositeStyle {
   };
   if (config.font) {
     style.font = isFontFile(config.font)
-      ? { file: path.resolve(path.dirname(path.resolve(config.file)), config.font) }
+      ? {
+          file: resolveTapeFilePath(config.file, config.font, {
+            allowOutsidePaths: options.allowOutsidePaths,
+            label: "Set Font file",
+            loc: config.fontLoc,
+          }),
+        }
       : { family: config.font };
     if (config.fontLoc) style.fontLoc = config.fontLoc;
   }

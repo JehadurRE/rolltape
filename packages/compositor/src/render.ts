@@ -83,12 +83,26 @@ export async function compositeRecording(options: {
   social?: boolean;
   log?: (message: string) => void;
 }): Promise<CompositeResult> {
-  if (options.style.font && ensureFonts(options.style.font) === null) {
+  if (options.style.font) {
     const loc = options.style.fontLoc ?? { line: 1, column: 1 };
-    throw new TapeError(
-      `Set Font file not found or unreadable: ${options.style.font.file ?? options.style.font.family}. Paths are relative to the tape file.`,
-      { file: options.style.tapeFile ?? "tape", line: loc.line, column: loc.column },
-    );
+    let stack: string | null;
+    try {
+      stack = ensureFonts(options.style.font);
+    } catch (error) {
+      // Corrupt/unreadable font file: keep the path-naming message, add the
+      // Set Font tape position.
+      throw new TapeError(error instanceof Error ? error.message : String(error), {
+        file: options.style.tapeFile ?? "tape",
+        line: loc.line,
+        column: loc.column,
+      });
+    }
+    if (stack === null) {
+      throw new TapeError(
+        `Set Font file not found or unreadable: ${options.style.font.file ?? options.style.font.family}. Paths are relative to the tape file.`,
+        { file: options.style.tapeFile ?? "tape", line: loc.line, column: loc.column },
+      );
+    }
   }
   ensureFonts();
   const images = new Map<string, Image>();

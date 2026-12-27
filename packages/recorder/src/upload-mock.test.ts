@@ -117,3 +117,77 @@ Caption "Done" 1s
     await expect(assertTapeFiles(compile(dir))).resolves.toBeUndefined();
   });
 });
+
+describe("tape file path confinement", () => {
+  async function layout() {
+    const root = await mkdtemp(path.join(tmpdir(), "rolltape-confine-"));
+    const dir = path.join(root, "tape");
+    const { mkdir, symlink } = await import("node:fs/promises");
+    await mkdir(path.join(dir, "fonts"), { recursive: true });
+    await writeFile(path.join(dir, "sample.txt"), "hello");
+    await writeFile(path.join(dir, "convert.json"), "{}");
+    await writeFile(path.join(dir, "session.har"), '{"log":{"entries":[]}}');
+    await writeFile(path.join(dir, "fonts", "Display.ttf"), "font-bytes");
+    await writeFile(path.join(root, "outside.txt"), "outside");
+    await writeFile(path.join(root, "outside.json"), "{}");
+    await writeFile(path.join(root, "outside.har"), '{"log":{"entries":[]}}');
+    await writeFile(path.join(root, "Outside.ttf"), "font-bytes");
+    await symlink(path.join(root, "outside.txt"), path.join(dir, "linked.txt"));
+    return { root, dir };
+  }
+
+  function configFor(dir: string, source: string) {
+    return validateTape(parseTape(source, path.join(dir, "demo.tape")));
+  }
+
+  it("allows relative paths inside the tape directory for every directive", async () => {
+    const { dir } = await layout();
+    const config = configFor(
+      dir,
+      'Set Font fonts/Display.ttf\nMock GET "**/api/me" 200 convert.json\nMockHar session.har\nGoto https://example.com\nUpload "#file-input" sample.txt\n',
+    );
+    await expect(assertTapeFiles(config)).resolves.toBeUndefined();
+  });
+
+  it("rejects ../ escapes for Upload, Mock, MockHar, and Set Font", async () => {
+    const { dir } = await layout();
+    const cases: Array<[string, RegExp]> = [
+      ['Goto https://example.com\nUpload "#file-input" ../outside.txt\n', /Upload file path escapes the tape directory/],
+      ['Mock GET "**/api/me" 200 ../outside.json\nGoto https://example.com\n', /Mock fixture path escapes the tape directory/],
+      ["MockHar ../outside.har\nGoto https://example.com\n", /MockHar file path escapes the tape directory/],
+      ["Set Font ../Outside.ttf\nGoto https://example.com\n", /Set Font file path escapes the tape directory/],
+    ];
+    for (const [source, pattern] of cases) {
+      await expect(assertTapeFiles(configFor(dir, source))).rejects.toThrow(pattern);
+      await expect(assertTapeFiles(configFor(dir, source))).rejects.toThrow(/--allow-outside-paths/);
+    }
+  });
+
+  it("rejects absolute paths outside and symlinks pointing outside", async () => {
+    const { root, dir } = await layout();
+    const absolute = configFor(dir, `Goto https://example.com\nUpload "#file-input" ${path.join(root, "outside.txt")}\n`);
+    await expect(assertTapeFiles(absolute)).rejects.toThrow(/Upload file path escapes/);
+
+    const linked = configFor(dir, 'Goto https://example.com\nUpload "#file-input" linked.txt\n');
+    await expect(assertTapeFiles(linked)).rejects.toThrow(/Upload file path escapes/);
+  });
+
+  it("allows the same outside paths with allowOutsidePaths", async () => {
+    const { root, dir } = await layout();
+    const config = configFor(
+      dir,
+      'Set Font ../Outside.ttf\nMock GET "**/api/me" 200 ../outside.json\nMockHar ../outside.har\nGoto https://example.com\nUpload "#file-input" ../outside.txt\n',
+    );
+    await expect(assertTapeFiles(config, { allowOutsidePaths: true })).resolves.toBeUndefined();
+
+    const absolute = configFor(dir, `Goto https://example.com\nUpload "#file-input" ${path.join(root, "outside.txt")}\n`);
+    await expect(assertTapeFiles(absolute, { allowOutsidePaths: true })).resolves.toBeUndefined();
+  });
+
+  it("never hashes an outside fixture into the capture cache key by default", async () => {
+    const { dir } = await layout();
+    const config = configFor(dir, 'Mock GET "**/api/me" 200 ../outside.json\nGoto https://example.com\n');
+    expect(() => recordingCacheKey(config)).toThrow(/Mock fixture path escapes|escapes the tape directory/);
+    expect(recordingCacheKey(config, { allowOutsidePaths: true })).toMatch(/^[0-9a-f]{24}$/);
+  });
+});

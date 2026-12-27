@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { GlobalFonts, createCanvas } from "@napi-rs/canvas";
 import { describe, expect, it } from "vitest";
@@ -53,5 +54,34 @@ describe("caption font fallback", () => {
   it("keeps mixed Bangla and English in one caption measurable", () => {
     const stack = ensureFonts();
     expect(width(`600 40px ${stack}`, "Bijoy থেকে Unicode — done")).toBeGreaterThan(0);
+  });
+  it("throws naming the path for a corrupt custom font file", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "rolltape-corrupt-font-"));
+    const corrupt = path.join(dir, "Corrupt.ttf");
+    writeFileSync(corrupt, "this is not a font, just plain text padding");
+    expect(() => ensureFonts({ file: corrupt })).toThrow(
+      new RegExp(`Set Font file could not be registered: ${corrupt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
+  });
+
+  it("registers a valid custom font file, including an already-registered face", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "rolltape-valid-font-"));
+    const bundled = bundledFontDirs()
+      .map((candidate) => path.join(candidate, "NotoSansBengali-Regular.ttf"))
+      .find((candidate) => existsSync(candidate));
+    expect(bundled).toBeDefined();
+
+    const first = path.join(dir, "Custom.ttf");
+    copyFileSync(bundled!, first);
+    const stack = ensureFonts({ file: first });
+    expect(stack).not.toBeNull();
+    expect(stack).toContain('"Rolltape Bengali"');
+    // Same file again: cached stack, no error.
+    expect(ensureFonts({ file: first })).toBe(stack);
+
+    // The same face under a second path/family registers cleanly too.
+    const second = path.join(dir, "CustomAgain.ttf");
+    copyFileSync(bundled!, second);
+    expect(ensureFonts({ file: second })).not.toBeNull();
   });
 });

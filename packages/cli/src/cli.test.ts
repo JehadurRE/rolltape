@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -46,5 +46,18 @@ describe("cli", () => {
     expect(isCliEntrypoint(target, moduleUrl)).toBe(true);
     expect(isCliEntrypoint(path.join(dir, "other.js"), moduleUrl)).toBe(false);
     expect(isCliEntrypoint(undefined, moduleUrl)).toBe(false);
+  });
+  it("confines tape file paths by default and honours --allow-outside-paths on check", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "rolltape-cli-confine-"));
+    const dir = path.join(root, "tape");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(root, "outside.txt"), "outside");
+    const file = path.join(dir, "demo.tape");
+    await writeFile(file, 'Goto https://example.com\nUpload "#file-input" ../outside.txt\n');
+
+    await expect(checkFile(file)).rejects.toThrow(/Upload file path escapes the tape directory/);
+    expect(await runCli(["check", file])).toBe(1);
+    await expect(checkFile(file, { allowOutsidePaths: true })).resolves.toContain("statements");
+    expect(await runCli(["check", file, "--allow-outside-paths"])).toBe(0);
   });
 });
