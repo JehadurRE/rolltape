@@ -1,10 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   estimateDuration,
   expandVariants,
   formatTapeError,
   parseTape,
+  tapeFileRefs,
   TapeError,
   TapeValidationError,
   validateTape,
@@ -37,6 +38,19 @@ export async function checkTape(input: { tape?: string; path?: string; cwd?: str
   try {
     const doc = parseTape(source, file);
     const config = validateTape(doc);
+    for (const ref of tapeFileRefs(config)) {
+      const resolved = path.resolve(path.dirname(path.resolve(file)), ref.file);
+      try {
+        await access(resolved);
+      } catch {
+        throw new TapeError(`${ref.kind} file not found: ${ref.file} (looked for ${resolved}). Paths are relative to the tape file.`, {
+          file,
+          line: ref.loc.line,
+          column: ref.loc.column,
+          source,
+        });
+      }
+    }
     const variants = expandVariants(config);
     return {
       ok: true,

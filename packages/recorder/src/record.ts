@@ -1,16 +1,18 @@
-import { mkdir } from "node:fs/promises";
+import { access, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import type { Locator, Page } from "playwright";
+import type { BrowserContext, Locator, Page } from "playwright";
 import {
   TapeError,
   effectiveColorScheme,
   parseTarget,
+  tapeFileRefs,
+  type Action,
   type BBox,
   type RecordingTimeline,
   type TapeConfig,
 } from "@rolltape/core";
 import { launchBrowser, playwrightLocale } from "./browser.js";
-import { clearCapture, readCapture, recordingCacheKey, writeCapture } from "./cache.js";
+import { CACHE_VERSION, clearCapture, readCapture, recordingCacheKey, resolveTapePath, writeCapture } from "./cache.js";
 import { applyMasks } from "./mask.js";
 import { MissingBoxError, expectedStateCount, simulateTimeline } from "./simulate.js";
 
@@ -27,6 +29,7 @@ export async function recordTape(options: {
   verbose?: boolean;
   log?: (message: string) => void;
 }): Promise<RecordResult> {
+  await assertTapeFiles(options.config);
   const hash = recordingCacheKey(options.config);
   const log = options.log ?? (() => undefined);
 
@@ -64,7 +67,7 @@ export async function recordTape(options: {
       );
     }
     await writeCapture(options.cacheDir, {
-      version: 1,
+      version: CACHE_VERSION,
       hash,
       width: options.config.width,
       height: options.config.height,
@@ -262,6 +265,34 @@ async function capture(
         case "screenshot":
           await shoot();
           break;
+        case "upload": {
+          log(`upload ${action.files.join(", ")} -> ${action.target}`);
+          const locator = resolveLocator(page, action.target);
+          try {
+            // Hidden file inputs are the norm (a styled button triggers
+            // them), so wait for attached, not visible.
+            await locator.waitFor({ state: "attached", timeout: 10_000 });
+            await locator.setInputFiles(action.files.map((file) => resolveTapePath(config, file)));
+          } catch (error) {
+            if (error instanceof TapeError) throw error;
+            const detail = error instanceof Error ? error.message.split("\n")[0] : String(error);
+            throw new TapeError(
+              `Upload could not set files on ${action.target}. The target must be an <input type="file"> (hidden is fine). ${detail}`,
+              { file: config.file, line: action.loc.line, column: action.loc.column },
+            );
+          }
+          await page.waitForTimeout(40);
+          await shoot();
+          break;
+        }
+        case "mock":
+          log(`mock ${action.method} ${action.pattern} -> ${action.status}`);
+          await installMock(context, config, action);
+          break;
+        case "mockHar":
+          log(`mockHar ${action.file}`);
+          await context.routeFromHAR(resolveTapePath(config, action.file), { notFound: "fallback" });
+          break;
         case "sleep":
         case "caption":
           break;
@@ -310,5 +341,59 @@ async function missing(page: Page, config: TapeConfig, target: string, loc: { li
     file: config.file,
     line: loc.line,
     column: loc.column,
+  });
+}
+
+/**
+ * Upload files, Mock fixtures, HAR files, and a Set Font file must exist
+ * before recording (or a cache hit) — reported at the tape position that
+ * named them, resolved relative to the tape file.
+ */
+export async function assertTapeFiles(config: TapeConfig): Promise<void> {
+  for (const ref of tapeFileRefs(config)) {
+    const resolved = resolveTapePath(config, ref.file);
+    try {
+      await access(resolved);
+    } catch {
+      const label =
+        ref.kind === "upload"
+          ? "Upload file"
+          : ref.kind === "mock"
+            ? "Mock fixture"
+            : ref.kind === "mockHar"
+              ? "MockHar file"
+              : "Set Font file";
+      throw new TapeError(`${label} not found: ${ref.file} (looked for ${resolved}). Paths are relative to the tape file.`, {
+        file: config.file,
+        line: ref.loc.line,
+        column: ref.loc.column,
+      });
+    }
+  }
+}
+
+type MockAction = Extract<Action, { kind: "mock" }>;
+
+/**
+ * Stub one route with context.route + route.fulfill. Mocks declared
+ * before the first Goto are installed as the tape runs, i.e. before
+ * navigation; a later Mock applies from that point and overrides an
+ * earlier stub for the same pattern. Request headers are never logged.
+ */
+async function installMock(context: BrowserContext, config: TapeConfig, action: MockAction): Promise<void> {
+  let body: string | undefined;
+  if (action.body?.kind === "inline") body = action.body.json;
+  else if (action.body?.kind === "file") body = await readFile(resolveTapePath(config, action.body.file), "utf8");
+  await context.route(action.pattern, async (route) => {
+    if (action.method !== "*" && route.request().method().toUpperCase() !== action.method) {
+      await route.fallback();
+      return;
+    }
+    if (action.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, action.delayMs));
+    if (action.status === 204 || action.status === 304 || body === undefined) {
+      await route.fulfill({ status: action.status });
+    } else {
+      await route.fulfill({ status: action.status, contentType: "application/json", body });
+    }
   });
 }

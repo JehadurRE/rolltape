@@ -89,6 +89,12 @@ function parseLine(line: string, lineNo: number, file: string, source: string): 
       return parseScreenshot(rest, loc);
     case "Variant":
       return parseVariant(rest, loc, file, source);
+    case "Upload":
+      return parseUpload(rest, loc, file, source);
+    case "Mock":
+      return parseMock(rest, loc, file, source);
+    case "MockHar":
+      return parseMockHar(rest, loc, file, source);
     default:
       fail(`unknown command '${canonical}'.`, file, lineNo, first.column, source);
   }
@@ -390,4 +396,81 @@ function parseVariant(rest: Token[], loc: { line: number; column: number }, file
     dimensions.push({ name, values });
   }
   return { type: "variant", dimensions, loc };
+}
+
+function parseUpload(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  if (rest.length < 2) {
+    fail(
+      'Upload needs a target and at least one file, for example Upload "#file-input" demo/sample.docx.',
+      file,
+      loc.line,
+      loc.column,
+      source,
+    );
+  }
+  const target = rest[0]!.value;
+  const files = rest.slice(1).map((token) => token.value);
+  if (files.some((name) => name.length === 0)) {
+    fail("Upload file paths must not be empty.", file, loc.line, loc.column, source);
+  }
+  return { type: "upload", target, files, loc };
+}
+
+const MOCK_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "*"]);
+
+function parseMock(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  if (rest.length < 3) {
+    fail(
+      'Mock needs a method, a URL pattern, and a status, for example Mock POST "**/api/convert/**" 200 fixtures/convert.json.',
+      file,
+      loc.line,
+      loc.column,
+      source,
+    );
+  }
+  const methodToken = rest[0]!;
+  const method = methodToken.value.toUpperCase();
+  if (!MOCK_METHODS.has(method)) {
+    fail(
+      `Mock method must be GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, or *. Got '${methodToken.value}'.`,
+      file,
+      loc.line,
+      methodToken.column,
+      source,
+    );
+  }
+  const pattern = rest[1]!.value;
+  if (!pattern) fail("Mock needs a URL pattern such as \"**/api/me\".", file, loc.line, rest[1]!.column, source);
+  const statusToken = rest[2]!;
+  if (statusToken.number === undefined || !Number.isInteger(statusToken.number)) {
+    fail("Mock status must be an HTTP status code, for example 200.", file, loc.line, statusToken.column, source);
+  }
+  let body: { kind: "inline"; json: string } | { kind: "file"; file: string } | undefined;
+  let delayMs: number | undefined;
+  for (const token of rest.slice(3)) {
+    if (token.value.startsWith("delay=")) {
+      if (delayMs !== undefined) fail("Mock delay is set more than once.", file, loc.line, token.column, source);
+      delayMs = parseDuration(token.value.slice("delay=".length), { line: loc.line, column: token.column }, file, source);
+      continue;
+    }
+    if (body) {
+      fail("unexpected extra arguments after Mock. Put delay=<duration> last.", file, loc.line, token.column, source);
+    }
+    const trimmed = token.value.trim();
+    body =
+      trimmed.startsWith("{") || trimmed.startsWith("[")
+        ? { kind: "inline", json: token.value }
+        : { kind: "file", file: token.value };
+  }
+  const statement: Statement = { type: "mock", method, pattern, status: statusToken.number, loc };
+  if (body) statement.body = body;
+  if (delayMs !== undefined) statement.delayMs = delayMs;
+  return statement;
+}
+
+function parseMockHar(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  if (rest.length !== 1) {
+    fail("MockHar needs one HAR file, for example MockHar fixtures/session.har.", file, loc.line, loc.column, source);
+  }
+  return { type: "mockHar", file: rest[0]!.value, loc };
 }

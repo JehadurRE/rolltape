@@ -19,6 +19,9 @@ export const COMMANDS = [
   "Mask",
   "Screenshot",
   "Variant",
+  "Upload",
+  "Mock",
+  "MockHar",
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -42,6 +45,13 @@ export const SET_KEYS = [
   "Viewport",
   "Social",
   "Watermark",
+  "Quality",
+  "WebmCodec",
+  "WebpQuality",
+  "MaxSize",
+  "Aspect",
+  "Aspects",
+  "Font",
 ] as const;
 
 export type SetKey = (typeof SET_KEYS)[number];
@@ -153,6 +163,31 @@ export interface VariantStatement extends Located {
   dimensions: VariantDimension[];
 }
 
+export interface UploadStatement extends Located {
+  type: "upload";
+  target: string;
+  files: string[];
+}
+
+/** Body of a Mock: inline JSON text, or a fixture file relative to the tape. */
+export type MockBody = { kind: "inline"; json: string } | { kind: "file"; file: string };
+
+export interface MockStatement extends Located {
+  type: "mock";
+  /** HTTP method, upper-case, or "*" for any method. */
+  method: string;
+  /** Playwright URL glob matching the request URL. */
+  pattern: string;
+  status: number;
+  body?: MockBody;
+  delayMs?: number;
+}
+
+export interface MockHarStatement extends Located {
+  type: "mockHar";
+  file: string;
+}
+
 export type Statement =
   | OutputStatement
   | SetStatement
@@ -170,7 +205,10 @@ export type Statement =
   | CaptionStatement
   | MaskStatement
   | ScreenshotStatement
-  | VariantStatement;
+  | VariantStatement
+  | UploadStatement
+  | MockStatement
+  | MockHarStatement;
 
 export interface TapeDocument {
   file: string;
@@ -185,7 +223,12 @@ export type WindowFrameName = "macos" | "browser" | "none";
 export type CursorStyle = "smooth" | "none";
 export type CaptionStyleName = "lower-third" | "subtitle" | "minimal";
 export type ColorSchemeName = "light" | "dark" | "no-preference";
-export type OutputFormat = "mp4" | "webm" | "gif" | "webp" | "png";
+export type OutputFormat = "mp4" | "webm" | "gif" | "webp" | "png" | "apng" | "srt" | "vtt";
+export type QualityName = "draft" | "standard" | "high";
+export type WebmCodecName = "vp9" | "av1";
+export type AspectName = "native" | "16:9" | "1:1" | "9:16" | "4:3";
+/** Aspect presets that produce a fixed-size canvas (everything but native). */
+export type AspectPreset = Exclude<AspectName, "native">;
 
 export interface OutputSpec {
   file: string;
@@ -211,7 +254,18 @@ export type Action =
   | { kind: "highlight"; target: string; durationMs: number; loc: SourceSpan }
   | { kind: "drag"; from: string; to: string; durationMs: number; loc: SourceSpan }
   | { kind: "caption"; text: string; durationMs: number; loc: SourceSpan }
-  | { kind: "screenshot"; path?: string; loc: SourceSpan };
+  | { kind: "screenshot"; path?: string; loc: SourceSpan }
+  | { kind: "upload"; target: string; files: string[]; loc: SourceSpan }
+  | {
+      kind: "mock";
+      method: string;
+      pattern: string;
+      status: number;
+      body?: MockBody;
+      delayMs: number;
+      loc: SourceSpan;
+    }
+  | { kind: "mockHar"; file: string; loc: SourceSpan };
 
 export interface VariantAxis {
   name: string;
@@ -241,6 +295,16 @@ export interface TapeConfig {
   captionStyle: CaptionStyleName;
   social: boolean;
   watermark: boolean;
+  quality: QualityName;
+  webmCodec: WebmCodecName;
+  webpQuality: number;
+  /** Primary canvas preset. "native" keeps the viewport-plus-padding size. */
+  aspect: AspectName;
+  /** Extra aspect canvases written beside each visual output. */
+  aspects: AspectPreset[];
+  /** Set Font value: a font file relative to the tape, or an installed family. */
+  font?: string;
+  fontLoc?: SourceSpan;
   outputs: OutputSpec[];
   actions: Action[];
   masks: string[];
@@ -348,6 +412,10 @@ export const DEFAULTS = {
   captionStyle: "lower-third" as CaptionStyleName,
   social: false,
   watermark: true,
+  quality: "standard" as QualityName,
+  webmCodec: "vp9" as WebmCodecName,
+  webpQuality: 78,
+  aspect: "native" as AspectName,
   typeDelayMs: 30,
   captionDurationMs: 2000,
   zoomDurationMs: 1000,

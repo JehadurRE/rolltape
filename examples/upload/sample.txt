@@ -1,0 +1,3 @@
+আমার সোনার বাংলা, আমি তোমায় ভালোবাসি।
+A sample document for the Upload example. Swap in a real .docx and the
+tape does not change: Upload sets it on the hidden file input directly.

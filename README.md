@@ -45,6 +45,8 @@ Caption "The chart follows the name" 2.15s
 
 The real cursor is never recorded. Timing lives on a virtual clock, so a new background, caption, highlight, or zoom re-composites from cached frames. Capture is retina by default (`Set Scale 2`); `Set Scale 1` writes CSS-pixel output and `Set Scale 3` goes denser still.
 
+One recording can write every format a launch needs — GIF, MP4 (H.264 High profile, faststart), WebM (VP9 or AV1), animated WebP, APNG, a PNG poster, and `.srt`/`.vtt` caption sidecars — at the native size or on 16:9, 1:1, 9:16, and 4:3 canvases. Tapes can also `Upload` a file into a hidden file input and `Mock` API responses, so demos record deterministically offline and in CI. See [`examples/upload/`](examples/upload/), [`examples/mock/`](examples/mock/), and [`examples/formats/`](examples/formats/).
+
 ## Quick start
 
 ```bash
@@ -116,7 +118,7 @@ jobs:
   <img src="https://raw.githubusercontent.com/JehadurRE/rolltape/main/assets/pr-comment-preview.png" alt="Pull request comment preview: a rolltape comment with a changed GIF, an added PNG, and a before column" width="720" />
 </p>
 
-The picture is a rolltape render of [`examples/showcase/comment.html`](examples/showcase/comment.html). The sizes and the 7.2s duration are the hero file. GIF rows report `bytes changed` because only PNG baselines are compared pixel by pixel. PNG baselines use pixelmatch. A ratio above `threshold` (default `0.001`, 0.1% of pixels) counts as a visual change. GIF, WebM, WebP, and MP4 baselines are compared by hash.
+The picture is a rolltape render of [`examples/showcase/comment.html`](examples/showcase/comment.html). The sizes and the 7.2s duration are the hero file. GIF rows report `bytes changed` because only PNG baselines are compared pixel by pixel. PNG baselines use pixelmatch. A ratio above `threshold` (default `0.001`, 0.1% of pixels) counts as a visual change. GIF, WebM, WebP, MP4, APNG, and caption-sidecar baselines are compared by hash.
 
 ### Committing renders back (opt-in)
 
@@ -226,12 +228,12 @@ flowchart LR
   recorder --> cache["Raw PNG states and timeline"]
   cache --> compositor["Compositor"]
   compositor --> encoder["Encoder"]
-  encoder --> files["GIF, MP4, WebM, WebP, PNG"]
+  encoder --> files["GIF, MP4, WebM, WebP, APNG, PNG, SRT, VTT"]
 ```
 
 The recorder captures the page without a cursor. The compositor draws the backdrop, window chrome, cubic-bezier cursor, click ripples, zoom, captions, and the optional `made with rolltape` mark. The encoder writes the files.
 
-The cache key is the viewport, `Scale`, locale, color scheme, mask selectors, and the actions that change the page (including `Drag` endpoints and the `Highlight` target). `Caption`, `Sleep`, zoom amount, highlight duration, `Background`, `Padding`, `WindowFrame`, and `Cursor` are applied in the composite. Editing them does not require a new browser run when `.rolltape/cache` is warm.
+The cache key is the viewport, `Scale`, locale, color scheme, mask selectors, and the actions that change the page (including `Drag` endpoints, the `Highlight` target, `Upload` file contents, and `Mock`/`MockHar` fixtures). `Caption`, `Sleep`, zoom amount, highlight duration, `Background`, `Padding`, `WindowFrame`, `Cursor`, `Font`, `Aspect`, and the encoder quality settings are applied after capture. Editing them does not require a new browser run when `.rolltape/cache` is warm.
 
 ## Tape reference
 
@@ -245,7 +247,7 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 
 | Command | Syntax | What it does |
 | --- | --- | --- |
-| `Output` | `Output <file> [file...]` | Files to write. The extension picks the format: `.gif`, `.mp4`, `.webm`, `.webp`, `.png`. |
+| `Output` | `Output <file> [file...]` | Files to write, one recording for all of them. The extension picks the format: `.gif`, `.mp4`, `.webm`, `.webp`, `.png`, `.apng`, plus `.srt` and `.vtt` caption sidecars. |
 | `Set` | `Set <Key> <value>` | Set one option. Keys are below. |
 | `Goto` | `Goto <url>` | Open an `http`, `https`, or `file` URL. Required. |
 | `Click` | `Click <target>` | Click a target. Draws a ripple on the synthetic cursor. |
@@ -262,9 +264,23 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `Caption` | `Caption <text> [duration]` | Draw a caption. Default duration is 2s. Maximum 30s. |
 | `Mask` | `Mask <selector>` | Redact a CSS selector, on top of the automatic masks. |
 | `Screenshot` | `Screenshot [file]` | Write a PNG of the current composited frame. The last `Screenshot` also chooses the poster used by an `Output` `.png`. With no `Screenshot`, the poster is the frame at 72% of the duration. |
+| `Upload` | `Upload <target> <file> [file...]` | Set files on an `<input type="file">`, hidden inputs included — the styled-button file picker pattern. Paths are relative to the tape file and must exist. Captures one state after the files land. |
+| `Mock` | `Mock <METHOD\|*> <urlPattern> <status> [json\|fixture] [delay=<duration>]` | Stub a network route. The body is inline JSON or a fixture file relative to the tape. Declared before `Goto`, it is installed before navigation; a later `Mock` applies from that point. Captures no state. |
+| `MockHar` | `MockHar <file.har>` | Replay recorded responses from a HAR file relative to the tape. Unmatched requests fall through to the network. |
 | `Variant` | `Variant <name=a,b> [name=a,b...]` | Render every combination. Each `Goto` receives `rt.<name>` query parameters. Output names gain a suffix such as `launch-dark-bn.png`. |
 
-`theme` values are `light` and `dark`. `locale` is a BCP 47 tag such as `en` or `bn`. `Set Theme both` is the same theme axis as `Variant theme=light,dark`.
+`theme` values are `light` and `dark`. `locale` is a BCP 47 tag such as `en` or `bn`. `Set Theme both` is the same theme axis as `Variant theme=light,dark`. Variant suffixes apply to caption sidecars too: `demo-dark-bn.srt`.
+
+```tape
+Mock POST "**/api/convert/**" 200 fixtures/convert.json delay=250ms
+Mock GET "**/api/me" 200 "{\"ok\":true}"
+Mock * "**/analytics/**" 204
+
+Goto http://localhost:3000
+Upload "#file-input" demo/sample.docx
+```
+
+`Mock` makes a demo deterministic when the real API is down, slow, or not safe to call from CI: the response comes from the tape, so the recording is the same offline. Fixture contents are part of the capture cache key — edit the fixture and the next render re-records. **Fixtures must not contain real tokens or secrets**; they are committed next to the tape. rolltape never logs request headers. `Upload` is for flows behind a hidden file input, such as a `.docx` converter: name the input and the file, and the page reacts as if a user picked it.
 
 ### Settings
 
@@ -273,7 +289,7 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `Viewport` | `<width>x<height>` | `1280x800` | Set width and height together. |
 | `Width` | 200–3840 | `1280` | Viewport width in pixels. |
 | `Height` | 200–2160 | `800` | Viewport height in pixels. |
-| `Fps` | 1–60 | `24` | Frames per second. GIF output is capped at 15 fps and 1200px wide. |
+| `Fps` | 1–60 | `24` | Frames per second. `Set Fps 60` is allowed for MP4/WebM/WebP/APNG; GIF output stays capped at 15 fps and 1200px wide. Higher fps composites and encodes more frames, so render time grows with it. |
 | `Theme` | `light`, `dark`, `both` | `dark` | Page color scheme. `both` renders light and dark. |
 | `ColorScheme` | `light`, `dark`, `no-preference` | from `Theme` | `prefers-color-scheme`, when you need to override `Theme`. |
 | `Locale` | BCP 47 tag | `en-US` | Browser locale passed to Playwright. `en` is sent as `en-US`, `bn` as `bn-BD`. |
@@ -285,8 +301,15 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `ZoomScale` | 1–4 | `1.5` | How far auto-zoom pushes in. |
 | `Scale` | `1`, `2`, `3` | `2` | Capture density (`deviceScaleFactor`). Outputs are `Scale` times the CSS size; GIFs still cap at 1200px wide and fit `MaxGifSize`. `1` restores CSS-pixel output. |
 | `CaptionStyle` | `lower-third`, `subtitle`, `minimal` | `lower-third` | Caption treatment. |
-| `MaxGifSize` | 50KB–50MB | `4MB` | The GIF encoder lowers fps, then width, until the file fits or it reaches 8 fps and 480px. |
-| `Social` | `true`, `false` | `false` | Also write a 720×1280 MP4, reframed along the camera path. `demo.gif` produces `demo-9x16.mp4`. |
+| `MaxGifSize` | 50KB–50MB | `4MB` | The GIF size budget. The encoder tries palette colours 256, then 128, then 64 before lowering fps, then width, until the file fits or it reaches 8 fps, 480px, and 64 colours. |
+| `MaxSize` | 50KB–50MB | `4MB` | Alias of `MaxGifSize`; whichever is written last wins. The CLI `--max-size` overrides both. |
+| `Quality` | `draft`, `standard`, `high` | `standard` | Encoder quality. H.264 CRF 26/20/17, VP9 and AV1 CRF 40/34/28. `standard` is the previous behaviour. |
+| `WebmCodec` | `vp9`, `av1` | `vp9` | WebM video codec. `av1` (libaom, in the bundled ffmpeg) is smaller at the same CRF but much slower to encode. |
+| `WebpQuality` | 0–100 | `78` | Animated WebP quality. Frames keep their capture density. |
+| `Aspect` | `native`, `16:9`, `1:1`, `9:16`, `4:3` | `native` | Primary canvas. `native` is viewport plus padding; presets are exactly 1920×1080, 1080×1080, 1080×1920, and 1440×1080, with the window fitted on the backdrop. The 9:16 placement keeps the social bias toward the active zoom target. |
+| `Aspects` | comma list of `16:9`, `1:1`, `9:16`, `4:3` | none | Also write each visual output at these canvases, suffixed `-16x9`, `-1x1`, `-9x16`, `-4x3`. Sidecars are written once. |
+| `Font` | font file or family | built-in stack | Caption, window title, key badge, and watermark font. A path (`.ttf`, `.otf`, `.woff`, `.woff2`) resolves relative to the tape and must exist; anything else is an installed family name. Script fallbacks stay after it, so Bangla captions keep shaping. Composite-only: changing it reuses the capture cache. |
+| `Social` | `true`, `false` | `false` | Also write a 720×1280 MP4, reframed along the camera path. `demo.gif` produces `demo-9x16.mp4`. Independent of `Aspect`/`Aspects`; with both, the 1080×1920 extra is `demo-9x16-1080x1920.mp4`. |
 | `Watermark` | `true`, `false` | `true` | Draw the small `made with rolltape` mark. |
 
 Booleans also accept `on`, `off`, `yes`, `no`, `1`, and `0`.
@@ -299,6 +322,20 @@ When `Background` is omitted, the theme supplies a backdrop:
 | light | `linear-gradient(145deg, #f8fafc 0%, #e7eef8 50%, #f3e8ff 100%)` |
 
 A custom background is one of `black`, `white`, `transparent`, `red`, `blue`, `green`, `gray`, `grey`, `orange`, `purple`, `pink`, `teal`, `navy`, `silver`, `maroon`, `olive`, `lime`, `aqua`, `fuchsia`, `yellow`, `cyan`, `magenta`, a `#rgb` / `#rgba` / `#rrggbb` / `#rrggbbaa` color, `rgb()` / `rgba()` / `hsl()` / `hsla()`, or `linear-gradient()`.
+
+### Output formats
+
+One `Output` line can name every format; they all come from the same recording and composite.
+
+| Format | Encoding | Reach for it when |
+| --- | --- | --- |
+| `.gif` | Two-pass palette, colour/fps/width ladder inside `MaxSize` | README and PR comments, where video does not autoplay everywhere. |
+| `.mp4` | H.264 High profile, `yuv420p`, `+faststart` (moov before mdat) | Social posts and anywhere a player streams the file. |
+| `.webm` | VP9 by default, AV1 with `Set WebmCodec av1` | Web embeds that want smaller files than MP4. AV1 encodes slowly. |
+| `.webp` | Animated WebP at `Set WebpQuality` | Web pages that accept WebP; keeps retina frames. |
+| `.apng` | Animated PNG, loops forever | Places that reject GIF/WebP but render PNG. Files are large. |
+| `.png` | Poster frame (last `Screenshot`, else 72% of the duration) | Thumbnails, baselines, social cards. |
+| `.srt` / `.vtt` | Caption cues with the burned-in timing; overlaps end when the next caption starts | Uploading captions beside an MP4/WebM, or accessibility review. UTF-8, no BOM. |
 
 ### Privacy masks
 
@@ -315,13 +352,14 @@ rolltape record http://localhost:3000 -o demo.tape
 rolltape mcp
 ```
 
-`rolltape <file>` is the default command. It renders GIF, MP4, WebM, WebP, and PNG, whichever the tape's `Output` lines name.
+`rolltape <file>` is the default command. It renders GIF, MP4, WebM, WebP, PNG, APNG, and SRT/VTT sidecars, whichever the tape's `Output` lines name.
 
 | Flag | Meaning |
 | --- | --- |
 | `--serve <cmd>` | Start a command, wait for the tape URL, record, then stop it. |
 | `--out <dir>` | Write outputs into this directory. |
-| `--format <list>` | Replace outputs, for example `gif,mp4,png`. |
+| `--format <list>` | Replace outputs, for example `gif,mp4,png,apng,srt,vtt`. |
+| `--max-size <size>` | GIF size budget for this run, for example `2MB`. Overrides `Set MaxSize`/`Set MaxGifSize`. |
 | `--no-cache` | Record again even if the raw capture is cached. |
 | `--variant <pair...>` | Render one cell of a matrix, for example `--variant theme=dark locale=bn`. |
 | `--verbose` | Print each capture and composite step. |
@@ -336,7 +374,7 @@ rolltape mcp
 | `rolltape mcp` | Start the stdio MCP server. No flags. |
 | `--help`, `--version` | Usage, and the current version. |
 
-With `--watch`, the preview at `http://127.0.0.1:4317/` shows every output of the latest render (GIF/PNG/WebP as images, MP4/WebM as looping video) and refreshes when a re-render lands. `--serve` still applies: the dev server is started for each render and stopped after it.
+With `--watch`, the preview at `http://127.0.0.1:4317/` shows every output of the latest render (GIF/PNG/WebP/APNG as images, MP4/WebM as looping video) and refreshes when a re-render lands. `--serve` still applies: the dev server is started for each render and stopped after it.
 
 `record` turns a browsing session into a tape. Selectors prefer visible text, then role, then `data-testid`, then CSS. Close the browser window when you are done.
 
@@ -353,7 +391,7 @@ rolltape records a web page. It does not record native windows or audio.
 | Privacy masking | Automatic, plus `Mask` | Manual | You build it | No |
 | Re-render in CI | The GitHub Action | Record again | Run the test again | `vhs` in CI |
 | Runs locally | Node 20+ | macOS app | Node | Yes |
-| Outputs | GIF, MP4, WebM, WebP, PNG | Exported video | WebM, unless you configure another format | GIF, MP4, WebM |
+| Outputs | GIF, MP4, WebM (VP9/AV1), WebP, APNG, PNG, SRT/VTT | Exported video | WebM, unless you configure another format | GIF, MP4, WebM |
 
 ## Contributing
 

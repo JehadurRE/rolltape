@@ -5,8 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
 import pc from "picocolors";
-import { expandVariants, formatTapeError, formatTapeIssues, parseTape, TapeError, TapeValidationError, validateTape } from "@rolltape/core";
-import { recordToTape } from "@rolltape/recorder";
+import { expandVariants, formatTapeError, formatTapeIssues, parseBytes, parseTape, TapeError, TapeValidationError, validateTape } from "@rolltape/core";
+import { assertTapeFiles, recordToTape } from "@rolltape/recorder";
 import { formatByteSize, renderTape } from "./render.js";
 import { watchTape } from "./watch.js";
 import { STARTER_TAPE } from "./template.js";
@@ -96,11 +96,12 @@ export function buildProgram(): Command {
 
   program
     .command("run", { isDefault: true })
-    .description("Render a .tape file to GIF, MP4, WebM, WebP, and PNG")
+    .description("Render a .tape file to GIF, MP4, WebM, WebP, PNG, APNG, and SRT/VTT caption sidecars")
     .argument("<file>", "tape file")
     .option("--serve <cmd>", "start a local server, record, then stop it")
     .option("--out <dir>", "directory for rendered files")
-    .option("--format <list>", "override outputs, for example gif,mp4,png")
+    .option("--format <list>", "override outputs, for example gif,mp4,png,apng,srt,vtt")
+    .option("--max-size <size>", "GIF size budget, for example 2MB (overrides Set MaxSize)")
     .option("--no-cache", "re-record even when the raw capture is cached")
     .option("--variant <pair...>", "render one matrix cell, for example theme=dark")
     .option("--verbose", "print capture and composite progress")
@@ -110,6 +111,7 @@ export function buildProgram(): Command {
       serve?: string;
       out?: string;
       format?: string;
+      maxSize?: string;
       cache?: boolean;
       variant?: string[];
       verbose?: boolean;
@@ -117,12 +119,21 @@ export function buildProgram(): Command {
       watchPort?: string;
     }) => {
       console.log(`${pc.cyan("rolltape")}  ${file}`);
+      let maxSize: number | undefined;
+      if (opts.maxSize !== undefined) {
+        const parsed = parseBytes(opts.maxSize);
+        if (parsed === null || parsed < 50_000 || parsed > 50 * 1024 * 1024) {
+          throw new Error(`--max-size must look like 2MB and be between 50KB and 50MB. Got '${opts.maxSize}'.`);
+        }
+        maxSize = parsed;
+      }
       const render = () =>
         renderTape({
           file,
           serve: opts.serve,
           outDir: opts.out,
           format: opts.format,
+          maxSize,
           noCache: opts.cache === false,
           variant: opts.variant,
           verbose: opts.verbose,
@@ -175,6 +186,7 @@ export async function checkFile(file: string): Promise<string> {
   const source = await readFile(absolute, "utf8");
   const doc = parseTape(source, absolute);
   const config = validateTape(doc);
+  await assertTapeFiles(config);
   const variants = expandVariants(config);
   const outputs = config.outputs.map((output) => `${output.file} (${output.format})`).join(", ");
   return `${doc.statements.length} statements · ${config.width}×${config.height} @${config.scale}x · ${config.fps} fps · ${variants.length} variant${variants.length === 1 ? "" : "s"} · ${outputs}`;

@@ -42,6 +42,7 @@ function finalize(config: TapeConfig, values: Record<string, string>): TapeConfi
     ...config,
     actions: config.actions.map((action) => applyVariantToAction(action, values)),
     outputs: config.outputs.map((output) => ({ ...output })),
+    aspects: [...config.aspects],
     masks: [...config.masks],
     variants: [],
   };
@@ -167,12 +168,12 @@ export function overrideFormats(config: TapeConfig, formatList: string): TapeCon
     .filter(Boolean);
   const first = config.outputs[0]?.file ?? "rolltape.gif";
   const stem = first.replace(/\.[^.]+$/, "");
-  const allowed = new Set(["mp4", "webm", "gif", "webp", "png"]);
+  const allowed = new Set(["mp4", "webm", "gif", "webp", "png", "apng", "srt", "vtt"]);
   return {
     ...config,
     outputs: formats.map((format) => {
       if (!allowed.has(format)) {
-        throw new Error(`unsupported format '${format}'. Use mp4, webm, gif, webp, or png.`);
+        throw new Error(`unsupported format '${format}'. Use mp4, webm, gif, webp, png, apng, srt, or vtt.`);
       }
       return {
         file: `${stem}.${format}`,

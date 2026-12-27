@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { BBox, TapeConfig } from "@rolltape/core";
 import { effectiveColorScheme } from "@rolltape/core";
 
-export const CACHE_VERSION = 1;
+export const CACHE_VERSION = 2;
 
 export interface CaptureManifest {
   version: number;
@@ -57,6 +58,32 @@ export function captureFingerprint(config: TapeConfig): unknown {
           return [{ kind: "highlight", target: action.target }];
         case "drag":
           return [{ kind: "drag", from: action.from, to: action.to }];
+        case "upload":
+          return [
+            {
+              kind: "upload",
+              target: action.target,
+              files: action.files.map((file) => ({ file, sha256: fileHash(config, file) })),
+            },
+          ];
+        case "mock":
+          return [
+            {
+              kind: "mock",
+              method: action.method,
+              pattern: action.pattern,
+              status: action.status,
+              delayMs: action.delayMs,
+              body:
+                action.body?.kind === "inline"
+                  ? { kind: "inline", json: action.body.json }
+                  : action.body?.kind === "file"
+                    ? { kind: "file", file: action.body.file, sha256: fileHash(config, action.body.file) }
+                    : null,
+            },
+          ];
+        case "mockHar":
+          return [{ kind: "mockHar", file: action.file, sha256: fileHash(config, action.file) }];
         default:
           return [];
       }
@@ -115,4 +142,19 @@ export async function writeCapture(cacheDir: string, manifest: CaptureManifest):
 
 export async function clearCapture(cacheDir: string, hash: string): Promise<void> {
   await rm(path.join(cacheDir, hash), { recursive: true, force: true });
+}
+
+/** Resolve a tape-relative path (Upload file, Mock fixture, HAR, font). */
+export function resolveTapePath(config: Pick<TapeConfig, "file">, file: string): string {
+  return path.resolve(path.dirname(path.resolve(config.file)), file);
+}
+
+function fileHash(config: TapeConfig, file: string): string {
+  try {
+    return createHash("sha256").update(readFileSync(resolveTapePath(config, file))).digest("hex");
+  } catch {
+    // Missing files hash as a marker: the key changes (so a warm cache is
+    // not reused) and recordTape's preflight reports the positioned error.
+    return "missing";
+  }
 }

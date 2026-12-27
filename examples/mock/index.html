@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Convert API demo</title>
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; }
+      main { padding: 48px; max-width: 720px; }
+      h1 { font-size: 40px; margin: 0 0 12px; }
+      p { color: #d1d5db; font-size: 18px; line-height: 1.5; }
+      button {
+        margin-top: 16px; padding: 14px 22px; border: 0; border-radius: 12px;
+        background: #059669; color: white; font-size: 17px; font-weight: 600; cursor: pointer;
+      }
+      #result { margin-top: 28px; padding: 18px 20px; border-radius: 12px; background: #1f2937; font-size: 20px; min-height: 28px; }
+      #result.done { background: #064e3b; }
+      #result.error { background: #7f1d1d; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Convert API demo</h1>
+      <p>This page POSTs to an API that does not exist. The tape stubs it with <code>Mock</code>, so the recording is deterministic and works offline in CI.</p>
+      <button id="convert" type="button">Convert</button>
+      <div id="result">Waiting…</div>
+    </main>
+    <script>
+      const result = document.getElementById("result");
+      document.getElementById("convert").addEventListener("click", async () => {
+        result.textContent = "Converting…";
+        result.className = "";
+        try {
+          const response = await fetch("https://api.example.invalid/api/convert/text", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text: "sample" }),
+          });
+          const data = await response.json();
+          result.textContent = data.converted;
+          result.className = "done";
+        } catch (error) {
+          result.textContent = "Conversion failed: " + error.message;
+          result.className = "error";
+        }
+      });
+    </script>
+  </body>
+</html>

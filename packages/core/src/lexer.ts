@@ -27,6 +27,9 @@ const COMMAND_SET = new Set([
   "Mask",
   "Screenshot",
   "Variant",
+  "Upload",
+  "Mock",
+  "MockHar",
 ]);
 
 /**
