@@ -27,7 +27,7 @@ function failureText(error: unknown): string {
 }
 
 export function createRolltapeServer(deps: RolltapeMcpDeps = {}): McpServer {
-  const server = new McpServer({ name: "rolltape", version: "0.3.1" });
+  const server = new McpServer({ name: "rolltape", version: "0.4.0" });
   const cwd = deps.cwd ?? process.cwd();
 
   server.registerTool(
@@ -39,11 +39,15 @@ export function createRolltapeServer(deps: RolltapeMcpDeps = {}): McpServer {
       inputSchema: {
         tape: z.string().optional().describe("Inline .tape source."),
         path: z.string().optional().describe("Path to a .tape file. Resolved from the workspace."),
+        allowOutsidePaths: z
+          .boolean()
+          .optional()
+          .describe("Allow Upload/Mock/MockHar/Set Font paths outside the tape directory. Trusted local use only."),
       },
     },
     async (args) => {
       try {
-        return toolJson(await checkTape({ tape: args.tape, path: args.path, cwd }));
+        return toolJson(await checkTape({ tape: args.tape, path: args.path, cwd, allowOutsidePaths: args.allowOutsidePaths }));
       } catch (error) {
         return toolError(failureText(error));
       }
@@ -102,6 +106,10 @@ export function createRolltapeServer(deps: RolltapeMcpDeps = {}): McpServer {
         format: z.string().optional().describe("Override outputs, for example gif,png."),
         variant: z.array(z.string()).optional().describe('Limit the matrix, for example ["theme=dark","locale=bn"].'),
         noCache: z.boolean().optional().describe("Record again even if the raw capture is cached."),
+        allowOutsidePaths: z
+          .boolean()
+          .optional()
+          .describe("Allow Upload/Mock/MockHar/Set Font paths outside the tape directory. Trusted local use only."),
       },
     },
     async (args) => {
@@ -127,6 +135,7 @@ export function createRolltapeServer(deps: RolltapeMcpDeps = {}): McpServer {
         if (args.format) request.format = args.format;
         if (args.variant && args.variant.length > 0) request.variant = args.variant;
         if (args.noCache) request.noCache = true;
+        if (args.allowOutsidePaths) request.allowOutsidePaths = true;
         const summary = await deps.render(request);
         const result: RenderResult = {
           outputs: summary.outputs.map((output) => ({

@@ -24,6 +24,8 @@ export interface RenderOptions {
   /** CLI --max-size: overrides Set MaxSize / Set MaxGifSize for GIFs. */
   maxSize?: number;
   noCache?: boolean;
+  /** Trusted local opt-in (`--allow-outside-paths`): tape file paths may leave the tape directory. */
+  allowOutsidePaths?: boolean;
   variant?: string[];
   verbose?: boolean;
   cacheDir?: string;
@@ -129,6 +131,7 @@ async function renderResolved(
       config: item.config,
       cacheDir: options.cacheDir,
       noCache: options.noCache,
+      allowOutsidePaths: options.allowOutsidePaths,
       verbose: options.verbose,
       log: options.log,
     });
@@ -138,7 +141,7 @@ async function renderResolved(
     try {
       const composite = await compositeRecording({
         timeline: recorded.timeline,
-        style: styleFromConfig(item.config),
+        style: styleFromConfig(item.config, { allowOutsidePaths: options.allowOutsidePaths }),
         outDir: path.join(work, "frames"),
         social: item.config.social,
         log: options.verbose ? options.log : undefined,

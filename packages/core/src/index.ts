@@ -43,6 +43,8 @@ export { TapeError, TapeValidationError, formatTapeError, formatTapeIssues, sugg
 export { isBlankOrComment, lex, stripComment } from "./lexer.js";
 export type { Token } from "./lexer.js";
 export { parseTape } from "./parser.js";
+export { resolveTapeFilePath } from "./paths.js";
+export type { TapePathOptions } from "./paths.js";
 export { printStatement, printTape } from "./print.js";
 export { parseTarget, quoteTape } from "./selector.js";
 export type { Target } from "./selector.js";
@@ -58,6 +60,7 @@ export {
   isUrl,
   normalizeKey,
   parseAspect,
+  tapeFileRefLabel,
   tapeFileRefs,
   validateTape,
 } from "./validator.js";

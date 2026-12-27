@@ -812,6 +812,20 @@ export function isFontFile(value: string): boolean {
   return /\.(ttf|otf|woff2?|ttc)$/i.test(value.trim()) || value.includes("/") || value.includes("\\");
 }
 
+/** Human label for a tape file reference, for positioned errors. */
+export function tapeFileRefLabel(kind: TapeFileRef["kind"]): string {
+  switch (kind) {
+    case "upload":
+      return "Upload file";
+    case "mock":
+      return "Mock fixture";
+    case "mockHar":
+      return "MockHar file";
+    case "font":
+      return "Set Font file";
+  }
+}
+
 export interface TapeFileRef {
   /** Path as written in the tape, relative to the tape file. */
   file: string;

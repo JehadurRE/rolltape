@@ -116,7 +116,8 @@ describe("Set Font", () => {
     );
     const result = await compositeRecording({
       timeline: { ...timeline(), frames: [{ t: 0, file: raw }] },
-      style: styleFromConfig(config),
+      // Absolute font path outside the tape dir: trusted local opt-in.
+      style: styleFromConfig(config, { allowOutsidePaths: true }),
       outDir: path.join(dir, "frames"),
     });
     expect(result.frameCount).toBeGreaterThan(0);

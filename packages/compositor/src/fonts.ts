@@ -75,7 +75,13 @@ export function bundledFontDirs(moduleDir = path.dirname(fileURLToPath(import.me
 function register(file: string, family: string): boolean {
   if (!existsSync(file)) return false;
   try {
-    GlobalFonts.registerFromPath(file, family);
+    // registerFromPath returns null for a corrupt or unreadable font file
+    // (and a face object on success, including an already-registered face),
+    // so the return value decides — existence alone is not enough.
+    const registered = GlobalFonts.registerFromPath(file, family) as unknown;
+    if (registered === null || registered === false) {
+      return GlobalFonts.families.some((entry) => entry.family === family);
+    }
     return true;
   } catch {
     // A face that is already registered still leaves the family usable.
@@ -97,7 +103,9 @@ export interface CustomFont {
  * The caption/chrome font stack. With a Set Font custom font, that family
  * (or registered file) goes first and the script fallbacks stay after it,
  * so a Latin display face never brings back tofu for Bangla captions.
- * Returns null when a font file cannot be registered (missing/corrupt).
+ * Returns null when a font file is missing. A file that exists but cannot
+ * be registered (corrupt or unreadable) throws an error naming the path,
+ * instead of silently falling back to another face.
  */
 export function ensureFonts(): string;
 export function ensureFonts(custom: CustomFont): string | null;
@@ -110,7 +118,14 @@ export function ensureFonts(custom?: CustomFont): string | null {
   let family = custom.family;
   if (custom.file) {
     family = `Rolltape Custom ${createHash("sha256").update(custom.file).digest("hex").slice(0, 10)}`;
-    if (!register(custom.file, family)) return null;
+    if (!register(custom.file, family)) {
+      if (existsSync(custom.file)) {
+        throw new Error(
+          `Set Font file could not be registered: ${custom.file}. The font file may be corrupt or unreadable.`,
+        );
+      }
+      return null;
+    }
   }
   const stack = `"${family}", ${base}`;
   customStacks.set(key, stack);

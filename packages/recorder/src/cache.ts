@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { BBox, TapeConfig } from "@rolltape/core";
-import { effectiveColorScheme } from "@rolltape/core";
+import type { BBox, TapeConfig, TapePathOptions } from "@rolltape/core";
+import { TapeError, effectiveColorScheme, resolveTapeFilePath } from "@rolltape/core";
 
 export const CACHE_VERSION = 2;
 
@@ -19,7 +19,7 @@ export interface CaptureManifest {
   states: string[];
 }
 
-export function captureFingerprint(config: TapeConfig): unknown {
+export function captureFingerprint(config: TapeConfig, options: TapePathOptions = {}): unknown {
   return {
     v: CACHE_VERSION,
     width: config.width,
@@ -63,7 +63,7 @@ export function captureFingerprint(config: TapeConfig): unknown {
             {
               kind: "upload",
               target: action.target,
-              files: action.files.map((file) => ({ file, sha256: fileHash(config, file) })),
+              files: action.files.map((file) => ({ file, sha256: fileHash(config, file, options) })),
             },
           ];
         case "mock":
@@ -78,12 +78,12 @@ export function captureFingerprint(config: TapeConfig): unknown {
                 action.body?.kind === "inline"
                   ? { kind: "inline", json: action.body.json }
                   : action.body?.kind === "file"
-                    ? { kind: "file", file: action.body.file, sha256: fileHash(config, action.body.file) }
+                    ? { kind: "file", file: action.body.file, sha256: fileHash(config, action.body.file, options) }
                     : null,
             },
           ];
         case "mockHar":
-          return [{ kind: "mockHar", file: action.file, sha256: fileHash(config, action.file) }];
+          return [{ kind: "mockHar", file: action.file, sha256: fileHash(config, action.file, options) }];
         default:
           return [];
       }
@@ -106,8 +106,8 @@ function sortValue(value: unknown): unknown {
   return value;
 }
 
-export function recordingCacheKey(config: TapeConfig): string {
-  return createHash("sha256").update(stableStringify(captureFingerprint(config))).digest("hex").slice(0, 24);
+export function recordingCacheKey(config: TapeConfig, options: TapePathOptions = {}): string {
+  return createHash("sha256").update(stableStringify(captureFingerprint(config, options))).digest("hex").slice(0, 24);
 }
 
 export async function readCapture(cacheDir: string, hash: string): Promise<CaptureManifest | null> {
@@ -144,15 +144,26 @@ export async function clearCapture(cacheDir: string, hash: string): Promise<void
   await rm(path.join(cacheDir, hash), { recursive: true, force: true });
 }
 
-/** Resolve a tape-relative path (Upload file, Mock fixture, HAR, font). */
-export function resolveTapePath(config: Pick<TapeConfig, "file">, file: string): string {
-  return path.resolve(path.dirname(path.resolve(config.file)), file);
+/**
+ * Resolve a tape-relative path (Upload file, Mock fixture, HAR, font),
+ * confined to the tape directory unless `allowOutsidePaths` is set.
+ */
+export function resolveTapePath(
+  config: Pick<TapeConfig, "file">,
+  file: string,
+  options: TapePathOptions = {},
+): string {
+  return resolveTapeFilePath(config.file, file, options);
 }
 
-function fileHash(config: TapeConfig, file: string): string {
+function fileHash(config: TapeConfig, file: string, options: TapePathOptions): string {
+  // A confinement escape is a positioned TapeError, not a missing file:
+  // never hash (read) a file outside the tape directory by default.
+  const resolved = resolveTapePath(config, file, options);
   try {
-    return createHash("sha256").update(readFileSync(resolveTapePath(config, file))).digest("hex");
-  } catch {
+    return createHash("sha256").update(readFileSync(resolved)).digest("hex");
+  } catch (error) {
+    if (error instanceof TapeError) throw error;
     // Missing files hash as a marker: the key changes (so a warm cache is
     // not reused) and recordTape's preflight reports the positioned error.
     return "missing";

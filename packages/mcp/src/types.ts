@@ -49,6 +49,7 @@ export interface RenderRequest {
   outDir?: string;
   format?: string;
   noCache?: boolean;
+  allowOutsidePaths?: boolean;
   variant?: string[];
   verbose?: boolean;
   cacheDir?: string;

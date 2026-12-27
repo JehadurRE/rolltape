@@ -5,6 +5,7 @@ import {
   TapeError,
   effectiveColorScheme,
   parseTarget,
+  tapeFileRefLabel,
   tapeFileRefs,
   type Action,
   type BBox,
@@ -27,10 +28,13 @@ export async function recordTape(options: {
   cacheDir: string;
   noCache?: boolean;
   verbose?: boolean;
+  /** Trusted local opt-in: let Upload/Mock/MockHar/Set Font read outside the tape directory. */
+  allowOutsidePaths?: boolean;
   log?: (message: string) => void;
 }): Promise<RecordResult> {
-  await assertTapeFiles(options.config);
-  const hash = recordingCacheKey(options.config);
+  const pathOptions = { allowOutsidePaths: options.allowOutsidePaths };
+  await assertTapeFiles(options.config, pathOptions);
+  const hash = recordingCacheKey(options.config, pathOptions);
   const log = options.log ?? (() => undefined);
 
   if (!options.noCache) {
@@ -60,7 +64,7 @@ export async function recordTape(options: {
   await mkdir(statesDir, { recursive: true });
 
   try {
-    const captured = await capture(options.config, statesDir, log);
+    const captured = await capture(options.config, statesDir, log, options.allowOutsidePaths);
     if (captured.states.length !== expectedStateCount(options.config.actions)) {
       throw new Error(
         `recorder captured ${captured.states.length} frames but the tape plan expected ${expectedStateCount(options.config.actions)}.`,
@@ -95,6 +99,7 @@ async function capture(
   config: TapeConfig,
   statesDir: string,
   log: (message: string) => void,
+  allowOutsidePaths?: boolean,
 ): Promise<{ states: string[]; boxes: Record<string, BBox>; title: string; url: string }> {
   const browser = await launchBrowser(true);
   const states: string[] = [];
@@ -272,7 +277,11 @@ async function capture(
             // Hidden file inputs are the norm (a styled button triggers
             // them), so wait for attached, not visible.
             await locator.waitFor({ state: "attached", timeout: 10_000 });
-            await locator.setInputFiles(action.files.map((file) => resolveTapePath(config, file)));
+            await locator.setInputFiles(
+              action.files.map((file) =>
+                resolveTapePath(config, file, { allowOutsidePaths, label: "Upload file", loc: action.loc }),
+              ),
+            );
           } catch (error) {
             if (error instanceof TapeError) throw error;
             const detail = error instanceof Error ? error.message.split("\n")[0] : String(error);
@@ -287,11 +296,14 @@ async function capture(
         }
         case "mock":
           log(`mock ${action.method} ${action.pattern} -> ${action.status}`);
-          await installMock(context, config, action);
+          await installMock(context, config, action, allowOutsidePaths);
           break;
         case "mockHar":
           log(`mockHar ${action.file}`);
-          await context.routeFromHAR(resolveTapePath(config, action.file), { notFound: "fallback" });
+          await context.routeFromHAR(
+            resolveTapePath(config, action.file, { allowOutsidePaths, label: "MockHar file", loc: action.loc }),
+            { notFound: "fallback" },
+          );
           break;
         case "sleep":
         case "caption":
@@ -347,22 +359,25 @@ async function missing(page: Page, config: TapeConfig, target: string, loc: { li
 /**
  * Upload files, Mock fixtures, HAR files, and a Set Font file must exist
  * before recording (or a cache hit) — reported at the tape position that
- * named them, resolved relative to the tape file.
+ * named them, resolved relative to the tape file and confined to the tape
+ * directory unless `allowOutsidePaths` is set.
  */
-export async function assertTapeFiles(config: TapeConfig): Promise<void> {
+export async function assertTapeFiles(
+  config: TapeConfig,
+  options: { allowOutsidePaths?: boolean } = {},
+): Promise<void> {
   for (const ref of tapeFileRefs(config)) {
-    const resolved = resolveTapePath(config, ref.file);
+    const label = tapeFileRefLabel(ref.kind);
+    // Confinement first: an escaping path is a positioned error even when
+    // the outside file exists (and before anything reads it).
+    const resolved = resolveTapePath(config, ref.file, {
+      allowOutsidePaths: options.allowOutsidePaths,
+      label,
+      loc: ref.loc,
+    });
     try {
       await access(resolved);
     } catch {
-      const label =
-        ref.kind === "upload"
-          ? "Upload file"
-          : ref.kind === "mock"
-            ? "Mock fixture"
-            : ref.kind === "mockHar"
-              ? "MockHar file"
-              : "Set Font file";
       throw new TapeError(`${label} not found: ${ref.file} (looked for ${resolved}). Paths are relative to the tape file.`, {
         file: config.file,
         line: ref.loc.line,
@@ -380,10 +395,19 @@ type MockAction = Extract<Action, { kind: "mock" }>;
  * navigation; a later Mock applies from that point and overrides an
  * earlier stub for the same pattern. Request headers are never logged.
  */
-async function installMock(context: BrowserContext, config: TapeConfig, action: MockAction): Promise<void> {
+async function installMock(
+  context: BrowserContext,
+  config: TapeConfig,
+  action: MockAction,
+  allowOutsidePaths?: boolean,
+): Promise<void> {
   let body: string | undefined;
   if (action.body?.kind === "inline") body = action.body.json;
-  else if (action.body?.kind === "file") body = await readFile(resolveTapePath(config, action.body.file), "utf8");
+  else if (action.body?.kind === "file")
+    body = await readFile(
+      resolveTapePath(config, action.body.file, { allowOutsidePaths, label: "Mock fixture", loc: action.loc }),
+      "utf8",
+    );
   await context.route(action.pattern, async (route) => {
     if (action.method !== "*" && route.request().method().toUpperCase() !== action.method) {
       await route.fallback();

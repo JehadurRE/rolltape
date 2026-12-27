@@ -30,7 +30,7 @@ export function buildProgram(): Command {
   program
     .name("rolltape")
     .description("VHS for web apps. Write a short .tape, get a polished product demo.")
-    .version("0.3.0")
+    .version("0.4.0")
     .showHelpAfterError()
     .exitOverride();
 
@@ -38,8 +38,9 @@ export function buildProgram(): Command {
     .command("check")
     .description("Validate .tape syntax and options")
     .argument("<file>", "tape file")
-    .action(async (file: string) => {
-      const summary = await checkFile(file);
+    .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font paths outside the tape directory (trusted local use)")
+    .action(async (file: string, opts: { allowOutsidePaths?: boolean }) => {
+      const summary = await checkFile(file, { allowOutsidePaths: opts.allowOutsidePaths });
       console.log(`${pc.green("ok")}  ${path.resolve(file)}`);
       console.log(`    ${summary}`);
     });
@@ -103,6 +104,7 @@ export function buildProgram(): Command {
     .option("--format <list>", "override outputs, for example gif,mp4,png,apng,srt,vtt")
     .option("--max-size <size>", "GIF size budget, for example 2MB (overrides Set MaxSize)")
     .option("--no-cache", "re-record even when the raw capture is cached")
+    .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font paths outside the tape directory (trusted local use)")
     .option("--variant <pair...>", "render one matrix cell, for example theme=dark")
     .option("--verbose", "print capture and composite progress")
     .option("--watch", "re-render whenever the tape changes, and serve a preview of the latest output")
@@ -113,6 +115,7 @@ export function buildProgram(): Command {
       format?: string;
       maxSize?: string;
       cache?: boolean;
+      allowOutsidePaths?: boolean;
       variant?: string[];
       verbose?: boolean;
       watch?: boolean;
@@ -135,6 +138,7 @@ export function buildProgram(): Command {
           format: opts.format,
           maxSize,
           noCache: opts.cache === false,
+          allowOutsidePaths: opts.allowOutsidePaths,
           variant: opts.variant,
           verbose: opts.verbose,
           log: (message) => {
@@ -181,12 +185,15 @@ export function buildProgram(): Command {
   return program;
 }
 
-export async function checkFile(file: string): Promise<string> {
+export async function checkFile(
+  file: string,
+  options: { allowOutsidePaths?: boolean } = {},
+): Promise<string> {
   const absolute = path.resolve(file);
   const source = await readFile(absolute, "utf8");
   const doc = parseTape(source, absolute);
   const config = validateTape(doc);
-  await assertTapeFiles(config);
+  await assertTapeFiles(config, { allowOutsidePaths: options.allowOutsidePaths });
   const variants = expandVariants(config);
   const outputs = config.outputs.map((output) => `${output.file} (${output.format})`).join(", ");
   return `${doc.statements.length} statements · ${config.width}×${config.height} @${config.scale}x · ${config.fps} fps · ${variants.length} variant${variants.length === 1 ? "" : "s"} · ${outputs}`;
