@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.1
+
+### Fixed
+
+- GitHub Action `upload: true` (the default) no longer fails with `Unable to get ACTIONS_RUNTIME_TOKEN`. The render step uploaded in-process via `@actions/artifact`, but a composite action's run steps do not receive the runtime token. `action.yml` now uploads the rendered output directory (including `rolltape-manifest.json`, kept 14 days) with `actions/upload-artifact@v4` after rendering, guarded by the `upload` input and `!cancelled()` so the manifest is still available when a tape fails. A new CI job renders a smoke tape through `./` with `upload: true`, downloads the artifact, and verifies its contents. The pull request comment now links the artifact only when `upload` is enabled.
+- Action input validation: with `upload` on, `out-dir` must be a directory inside the workspace (not the workspace itself), so the artifact contains only the renders; `artifact-name` rejects `.`/`..`.
+- CLI: `rolltape record --width/--height` are validated (200–3840 / 200–2160, matching `Set Width`/`Set Height`) before launching a browser instead of passing `NaN` to Playwright, and `--format` help lists `webm,webp` too.
+
+### Changed
+
+- README leads with the full output showcase (MP4 H.264 High, WebM VP9/AV1, GIF, animated WebP, APNG, the self-contained interactive HTML player, 16:9/1:1/9:16/4:3 canvases, SRT/VTT subtitles, audio ducking/SFX, side-by-side `Compare`, Bangla font fallback) and adds JehadurRE/banglafix to "Used by" as the third repo with a merged rolltape demo PR.
+
 ## 0.6.0
 
 ### Added
