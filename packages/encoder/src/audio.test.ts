@@ -179,6 +179,65 @@ describe("encode with audio and chapters", () => {
     expect(vtt).toContain("chapter-1");
   });
 
+  // Regression: Set Sound with NO background Audio track used to hang
+  // ffmpeg forever (split+delayed SFX -> amix=duration=longest -> apad)
+  // for 2+ events. Each case runs real ffmpeg with a hard timeout so a
+  // hang fails fast instead of stalling CI.
+  const sfxOnlyCases: Array<[string, Array<{ tMs: number; kind: "click" | "key" }>]> = [
+    ["2+ clicks", [{ tMs: 100, kind: "click" }, { tMs: 500, kind: "click" }, { tMs: 900, kind: "click" }]],
+    ["2+ keystrokes", [{ tMs: 100, kind: "key" }, { tMs: 300, kind: "key" }, { tMs: 500, kind: "key" }]],
+    [
+      "3 clicks + 7 keystrokes",
+      [
+        { tMs: 100, kind: "click" },
+        { tMs: 250, kind: "key" },
+        { tMs: 350, kind: "key" },
+        { tMs: 450, kind: "key" },
+        { tMs: 550, kind: "click" },
+        { tMs: 650, kind: "key" },
+        { tMs: 750, kind: "key" },
+        { tMs: 850, kind: "key" },
+        { tMs: 950, kind: "click" },
+        { tMs: 1050, kind: "key" },
+      ],
+    ],
+  ];
+  for (const [name, sfx] of sfxOnlyCases) {
+    it(
+      `Set Sound only, no Audio track: ${name} encodes MP4 + WebM without hanging`,
+      async () => {
+        const dir = await mkdtemp(path.join(tmpdir(), "rolltape-sfx-only-"));
+        const framesDir = await frames(dir, 24);
+        const outputs = await encodeOutputs(
+          request(dir, framesDir, {
+            frameCount: 24,
+            durationMs: 2000,
+            ffmpegTimeoutMs: 20_000,
+            outputs: [
+              { file: path.join(dir, "out.mp4"), format: "mp4" },
+              { file: path.join(dir, "out.webm"), format: "webm" },
+            ],
+            audio: { tracks: [], sfx },
+          }),
+        );
+        expect(outputs).toHaveLength(2);
+        expect(await probe(path.join(dir, "out.mp4"))).toContain("Audio: aac");
+        expect(await probe(path.join(dir, "out.webm"))).toContain("Audio: opus");
+      },
+      45_000,
+    );
+  }
+
+  it("audio graph always starts amix with a silent base, duration=first", () => {
+    const graph = buildAudioGraph(
+      { tracks: [], sfx: [{ tMs: 100, kind: "click" }, { tMs: 500, kind: "click" }] },
+      2000,
+    );
+    expect(graph!.filter).toContain("anullsrc=channel_layout=stereo:sample_rate=48000");
+    expect(graph!.filter).toContain("[silence][sfx-click-0][sfx-click-1]amix=inputs=3:duration=first:normalize=0");
+    expect(graph!.filter).not.toContain("duration=longest");
+  });
+
   it("no audio request keeps MP4 silent", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "rolltape-encode-silent-"));
     const framesDir = await frames(dir);

@@ -148,15 +148,19 @@ export function buildAudioGraph(audio: AudioRequest, durationMs: number): AudioG
     });
   }
 
-  const mixed =
-    mixLabels.length === 1
-      ? mixLabels[0]!
-      : (() => {
-          chains.push(
-            `${mixLabels.map((label) => `[${label}]`).join("")}amix=inputs=${mixLabels.length}:duration=longest:normalize=0[mix]`,
-          );
-          return "mix";
-        })();
+  // Silent base track, exactly the video duration, as the FIRST amix
+  // input with duration=first. Without it, Set Sound with no background
+  // Audio track fed split+delayed SFX into amix=duration=longest
+  // followed by apad, which hangs ffmpeg forever (100% CPU, frame 0)
+  // for 2+ SFX events on both MP4 and WebM.
+  chains.push(
+    `anullsrc=channel_layout=stereo:sample_rate=48000,atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS[silence]`,
+  );
+  const allLabels = ["silence", ...mixLabels];
+  chains.push(
+    `${allLabels.map((label) => `[${label}]`).join("")}amix=inputs=${allLabels.length}:duration=first:normalize=0[mix]`,
+  );
+  const mixed = "mix";
   chains.push(
     `[${mixed}]apad,atrim=0:${duration.toFixed(3)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS[aout]`,
   );

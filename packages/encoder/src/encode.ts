@@ -43,6 +43,8 @@ export interface EncodeRequest {
    * Opus; GIF, WebP, APNG, and PNG ignore audio cleanly.
    */
   audio?: AudioRequest;
+  /** Kill an ffmpeg encode after this many ms (regression tests). */
+  ffmpegTimeoutMs?: number;
 }
 
 export interface EncodedFile {
@@ -152,7 +154,7 @@ async function encodeMp4(request: EncodeRequest, file: string): Promise<void> {
       "+faststart",
       ...frameCap(request),
       file,
-    ]);
+    ], { timeoutMs: request.ffmpegTimeoutMs });
   } finally {
     if (metadataDir) await rm(metadataDir, { recursive: true, force: true });
   }
@@ -178,7 +180,7 @@ async function encodeWebm(request: EncodeRequest, file: string): Promise<void> {
     ...(audio.filter ? ["-c:a", "libopus", "-b:a", "128k", "-ar", "48000"] : ["-an"]),
     ...frameCap(request),
     file,
-  ]);
+  ], { timeoutMs: request.ffmpegTimeoutMs });
 }
 
 async function encodeApng(request: EncodeRequest, file: string): Promise<void> {
