@@ -66,6 +66,8 @@ describe("action run", () => {
     expect(comments[0]?.startsWith(COMMENT_MARKER)).toBe(true);
     expect(comments[0]).toContain("### Before and after");
     expect(comments[0]).toContain("changed");
+    // upload: false, so the comment must not link a nonexistent artifact.
+    expect(comments[0]).not.toContain("artifact](");
     const manifest = JSON.parse(await readFile(result.manifestPath, "utf8")) as {
       version: number;
       outputs: Array<{ file: string; sha256: string; frames: number; durationMs: number; diff: { method: string; status: string } }>;

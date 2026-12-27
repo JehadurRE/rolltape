@@ -26,7 +26,7 @@ inputs:
     required: false
     default: "true"
   upload:
-    description: Upload rendered files, including rolltape-manifest.json, as a workflow artifact.
+    description: Upload rendered files, including rolltape-manifest.json, as a workflow artifact (true/false; yes/on/1 also count as true).
     required: false
     default: "true"
   artifact-name:
@@ -95,3 +95,18 @@ runs:
         INPUT_COMMIT: ${{ inputs.commit }}
         INPUT_COMMIT-MESSAGE: ${{ inputs.commit-message }}
       run: node "${{ github.action_path }}/packages/action/dist/index.js"
+
+    # Upload through actions/upload-artifact, not @actions/artifact from the
+    # render step: a composite action's run steps do not receive
+    # ACTIONS_RUNTIME_TOKEN, so the in-process client fails with
+    # "Unable to get ACTIONS_RUNTIME_TOKEN". The upload action gets the
+    # runtime token from the runner. !cancelled() keeps the manifest
+    # artifact available when a tape failed but renders were written.
+    - name: Upload rolltape renders
+      if: ${{ !cancelled() && (inputs.upload == 'true' || inputs.upload == 'yes' || inputs.upload == 'on' || inputs.upload == '1') }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.out-dir }}/**
+        if-no-files-found: error
+        retention-days: 14

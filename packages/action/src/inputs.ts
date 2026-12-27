@@ -44,6 +44,14 @@ export function parseActionInputs(raw: Record<string, string | undefined>, works
       pick(raw, ["commit-message", "commitMessage", "INPUT_COMMIT-MESSAGE"]) ??
       "chore: update rolltape renders [skip ci]",
   };
+  if (config.upload) {
+    const relative = path.relative(root, config.outDir);
+    if (relative === "" || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      throw new ActionInputError(
+        "out-dir must be a directory inside the workspace (not the workspace itself) when upload is true, so the artifact contains only the renders.",
+      );
+    }
+  }
   if (serve) config.serve = serve;
   if (token) config.token = token;
   if (baseline) config.baselineDir = path.resolve(root, baseline);
@@ -83,7 +91,7 @@ function parseThreshold(raw: string | undefined): number {
 
 function parseArtifactName(raw: string | undefined): string {
   const name = raw ?? "rolltape";
-  if (!/^[\w .+-]+$/.test(name)) {
+  if (name === "." || name === ".." || !/^[\w .+-]+$/.test(name)) {
     throw new ActionInputError(`artifact-name '${name}' contains characters GitHub artifacts reject.`);
   }
   return name;
