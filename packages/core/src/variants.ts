@@ -168,12 +168,12 @@ export function overrideFormats(config: TapeConfig, formatList: string): TapeCon
     .filter(Boolean);
   const first = config.outputs[0]?.file ?? "rolltape.gif";
   const stem = first.replace(/\.[^.]+$/, "");
-  const allowed = new Set(["mp4", "webm", "gif", "webp", "png", "apng", "srt", "vtt"]);
+  const allowed = new Set(["mp4", "webm", "gif", "webp", "png", "apng", "srt", "vtt", "html"]);
   return {
     ...config,
     outputs: formats.map((format) => {
       if (!allowed.has(format)) {
-        throw new Error(`unsupported format '${format}'. Use mp4, webm, gif, webp, png, apng, srt, or vtt.`);
+        throw new Error(`unsupported format '${format}'. Use mp4, webm, gif, webp, png, apng, srt, vtt, or html.`);
       }
       return {
         file: `${stem}.${format}`,

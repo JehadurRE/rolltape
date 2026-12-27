@@ -51,7 +51,7 @@ describe("upload and mock capture planning", () => {
   it("keys the cache on upload, fixture, and HAR contents", async () => {
     const dir = await tapeDir();
     const base = recordingCacheKey(compile(dir));
-    expect(CACHE_VERSION).toBe(2);
+    expect(CACHE_VERSION).toBe(3);
 
     await writeFile(path.join(dir, "convert.json"), '{"converted":"two"}');
     expect(recordingCacheKey(compile(dir))).not.toBe(base);

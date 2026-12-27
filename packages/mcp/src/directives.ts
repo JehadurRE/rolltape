@@ -26,7 +26,7 @@ export interface DirectiveCatalog {
 const COMMAND_DOCS = {
   Output: {
     syntax: "Output <file> [file...]",
-    summary: "Files to write. Extensions choose the format: .gif .mp4 .webm .webp .png .apng, plus .srt/.vtt caption sidecars.",
+    summary: "Files to write. Extensions choose the format: .gif .mp4 .webm .webp .png .apng, .srt/.vtt caption sidecars, and .html for a self-contained interactive embed player.",
     example: "Output demo.gif demo.mp4 demo.png",
   },
   Set: {

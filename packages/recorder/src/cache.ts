@@ -5,7 +5,10 @@ import path from "node:path";
 import type { BBox, TapeConfig, TapePathOptions } from "@rolltape/core";
 import { TapeError, effectiveColorScheme, resolveTapeFilePath } from "@rolltape/core";
 
-export const CACHE_VERSION = 2;
+// Version 3: measured boxes are stored in captured-frame coordinates
+// (visual-viewport scaled on mobile pages without a viewport meta), not
+// layout-viewport coordinates, so version 2 captures must re-record.
+export const CACHE_VERSION = 3;
 
 export interface CaptureManifest {
   version: number;

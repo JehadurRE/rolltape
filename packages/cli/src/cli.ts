@@ -9,7 +9,7 @@ import { expandVariants, formatTapeError, formatTapeIssues, parseBytes, parseTap
 import { assertTapeFiles, recordToTape } from "@rolltape/recorder";
 import { formatByteSize, renderTape } from "./render.js";
 import { watchTape } from "./watch.js";
-import { STARTER_TAPE } from "./template.js";
+import { TEMPLATE_FIXTURES, TEMPLATE_NAMES, TEMPLATES, isTemplateName } from "./template.js";
 
 let keepAlive = false;
 
@@ -48,16 +48,30 @@ export function buildProgram(): Command {
   program
     .command("init")
     .description("Generate a starter demo.tape")
+    .option("--template <name>", `starter template: ${TEMPLATE_NAMES.join(", ")}`, "basic")
     .option("-o, --out <file>", "where to write the tape", "demo.tape")
     .option("-f, --force", "overwrite an existing file")
-    .action(async (opts: { out: string; force?: boolean }) => {
+    .action(async (opts: { template: string; out: string; force?: boolean }) => {
+      if (!isTemplateName(opts.template)) {
+        throw new Error(
+          `unknown template '${opts.template}'. Use one of: ${TEMPLATE_NAMES.join(", ")}.`,
+        );
+      }
       const destination = path.resolve(opts.out);
       if (existsSync(destination) && !opts.force) {
         throw new Error(`${destination} already exists. Pass --force to overwrite it.`);
       }
       await mkdir(path.dirname(destination), { recursive: true });
-      await writeFile(destination, STARTER_TAPE);
-      console.log(`${pc.green("wrote")}  ${path.relative(process.cwd(), destination)}`);
+      await writeFile(destination, TEMPLATES[opts.template]);
+      console.log(`${pc.green("wrote")}  ${path.relative(process.cwd(), destination)}  (${opts.template} template)`);
+      const fixture = TEMPLATE_FIXTURES[opts.template];
+      if (fixture) {
+        const fixturePath = path.join(path.dirname(destination), fixture.file);
+        if (!existsSync(fixturePath) || opts.force) {
+          await writeFile(fixturePath, fixture.content);
+          console.log(`${pc.green("wrote")}  ${path.relative(process.cwd(), fixturePath)}`);
+        }
+      }
       console.log(`    next: rolltape ${path.relative(process.cwd(), destination)} --serve "npm run dev"`);
     });
 
@@ -97,11 +111,11 @@ export function buildProgram(): Command {
 
   program
     .command("run", { isDefault: true })
-    .description("Render a .tape file to GIF, MP4, WebM, WebP, PNG, APNG, and SRT/VTT caption sidecars")
+    .description("Render a .tape file to GIF, MP4, WebM, WebP, PNG, APNG, SRT/VTT sidecars, and an interactive HTML player")
     .argument("<file>", "tape file")
     .option("--serve <cmd>", "start a local server, record, then stop it")
     .option("--out <dir>", "directory for rendered files")
-    .option("--format <list>", "override outputs, for example gif,mp4,png,apng,srt,vtt")
+    .option("--format <list>", "override outputs, for example gif,mp4,png,apng,srt,vtt,html")
     .option("--max-size <size>", "GIF size budget, for example 2MB (overrides Set MaxSize)")
     .option("--no-cache", "re-record even when the raw capture is cached")
     .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font/Audio/Compare paths outside the tape directory (trusted local use)")

@@ -91,7 +91,7 @@ describe("v0.4.0 outputs", () => {
     expect(config.outputs.map((output) => output.format)).toEqual(["apng", "srt", "vtt", "mp4"]);
     expect(formatFromFile("demo.APNG")).toBe("apng");
     expect(formatFromFile("demo.mov")).toBeNull();
-    expect(() => compile("Output demo.mov\nGoto https://example.com\n")).toThrow(/\.apng, \.srt, or \.vtt/);
+    expect(() => compile("Output demo.mov\nGoto https://example.com\n")).toThrow(/\.apng, \.srt, \.vtt, or \.html/);
   });
 
   it("extends --format override to the new formats", () => {
@@ -103,7 +103,7 @@ describe("v0.4.0 outputs", () => {
       "demo.srt",
       "demo.vtt",
     ]);
-    expect(() => overrideFormats(config, "mov")).toThrow(/apng, srt, or vtt/);
+    expect(() => overrideFormats(config, "mov")).toThrow(/apng, srt, vtt, or html/);
     // Variant suffixes apply to sidecars exactly like visual outputs.
     const suffixed = suffixOutputs(
       compile("Output demo.mp4 demo.srt demo.vtt\nGoto https://example.com\n"),

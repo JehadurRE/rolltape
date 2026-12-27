@@ -66,9 +66,18 @@ export interface CompositeResult {
   width: number;
   height: number;
   posterIndex: number;
+  /** Click positions as canvas fractions at their timestamps (HTML player hotspots). */
+  hotspots: HotspotMark[];
   social?: CompositeResult;
   /** Set Aspects extra canvases, one per preset. */
   aspects?: AspectComposite[];
+}
+
+export interface HotspotMark {
+  t: number;
+  /** Fraction of canvas width/height, 0..1. */
+  x: number;
+  y: number;
 }
 
 export interface AspectComposite {
@@ -208,7 +217,41 @@ async function renderSequence(options: {
     width: size.width,
     height: size.height,
     posterIndex: posterIndex(options.timeline, frameCount, fps, duration),
+    hotspots: clickHotspots(options.timeline, options.style, size, options.mode, spans),
   };
+}
+
+/**
+ * Map each click through the same camera/layout math drawFrame uses, so
+ * HTML-player hotspots sit where the click ripple actually rendered
+ * (zoom included), as fractions of the output canvas.
+ */
+function clickHotspots(
+  timeline: RecordingTimeline,
+  style: CompositeStyle,
+  size: { width: number; height: number },
+  mode: FrameMode,
+  spans: ReturnType<typeof buildZoomSpans>,
+): HotspotMark[] {
+  const density = mode === "native" ? Math.max(1, style.scale) : 1;
+  const logical = { width: size.width / density, height: size.height / density };
+  return timeline.clicks.map((click) => {
+    const camera = cameraAt(spans, click.t, { width: style.pageWidth, height: style.pageHeight }, {
+      motion: style.motion ?? "smooth",
+      pointer: timeline.pointer,
+      followCursor: style.followCursor ?? false,
+    });
+    const focusY = style.pageHeight > 0 ? camera.cy / style.pageHeight : 0.5;
+    const layout = layoutWindow(style, logical.width, logical.height, mode, focusY);
+    const src = sourceRect(camera, { width: style.pageWidth, height: style.pageHeight });
+    const x = layout.contentX + ((click.x - src.x) / src.w) * layout.contentW;
+    const y = layout.contentY + ((click.y - src.y) / src.h) * layout.contentH;
+    return {
+      t: click.t,
+      x: clamp(x / logical.width, 0, 1),
+      y: clamp(y / logical.height, 0, 1),
+    };
+  });
 }
 
 function posterIndex(timeline: RecordingTimeline, frameCount: number, fps: number, duration: number): number {
