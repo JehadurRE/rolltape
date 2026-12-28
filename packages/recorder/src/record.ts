@@ -6,6 +6,7 @@ import {
   TapeError,
   effectiveColorScheme,
   parseTarget,
+  targetKey,
   tapeFileRefLabel,
   tapeFileRefs,
   type Action,
@@ -139,12 +140,14 @@ async function capture(
     const continuousMode = (config.capture ?? "steps") === "continuous";
     const continuous: ContinuousCapture = { waits: {} };
     let continuousCount = 0;
+    let lastMaskedUrl = "";
     const shootTo = async (file: string) => {
       await withNavigationRetry(page, async () => {
         // A click may have started a full-page redirect: let the new
         // document arrive (bounded) before evaluating/screenshotting.
         await page.waitForLoadState("domcontentloaded", { timeout: 2_000 }).catch(() => undefined);
         await applyMasks(page, config.masks);
+        lastMaskedUrl = page.url();
         await page.screenshot({
           path: file,
           type: "png",
@@ -157,6 +160,29 @@ async function capture(
       const file = path.join(statesDir, `${String(states.length).padStart(4, "0")}.png`);
       await shootTo(file);
       states.push(file);
+    };
+    // Intermediate continuous frame: no load-state wait, so loading /
+    // scrolling / navigation states are sampled as they happen. Masks
+    // still apply first; a frame whose mask pass races a navigation is
+    // dropped rather than captured unmasked.
+    const shootSample = async (file: string) => {
+      // evaluate() hangs while a navigation is pending (the loading
+      // state we want to sample), so race the mask pass. On timeout /
+      // context loss, only capture when the visible document is the
+      // already-masked one (or about:blank); a fresh unmasked document
+      // frame is dropped instead.
+      const masked = await Promise.race([
+        applyMasks(page, config.masks).then(
+          () => true,
+          () => false,
+        ),
+        page.waitForTimeout(300).then(() => false),
+      ]).catch(() => false);
+      if (masked) lastMaskedUrl = page.url();
+      else if (page.url() !== "about:blank" && page.url() !== lastMaskedUrl) {
+        throw new Error("sample frame dropped: masks not applied to the new document yet");
+      }
+      await page.screenshot({ path: file, type: "png", animations: "allow", timeout: 3_000 });
     };
     // Continuous capture: sample real frames while a Wait/Sleep runs so
     // intermediate transitions and browser pacing survive the export.
@@ -171,9 +197,10 @@ async function capture(
         await Promise.race([task, page.waitForTimeout(200).catch(() => undefined)]);
         if (done) break;
         const file = path.join(statesDir, `cont-${String(continuousCount++).padStart(4, "0")}.png`);
+        const offsetMs = Date.now() - started;
         try {
-          await shootTo(file);
-          frames.push({ offsetMs: Date.now() - started, file });
+          await shootSample(file);
+          frames.push({ offsetMs, file });
         } catch {
           // A frame lost to a navigation race is not fatal in
           // continuous mode; the final state still captures cleanly.
@@ -186,16 +213,47 @@ async function capture(
     const measure = async (
       target: string,
       loc: { line: number; column: number },
-      options?: { scroll?: boolean },
+      options?: { scroll?: boolean; exact?: boolean; nth?: number | "last" },
     ): Promise<BBox> => {
-      const locator = resolveLocator(page, target);
-      try {
-        await locator.waitFor({ state: "visible", timeout: 10_000 });
-        if (options?.scroll !== false) await locator.scrollIntoViewIfNeeded();
-      } catch {
-        await missing(page, config, target, loc);
+      const key = targetKey(target, options ?? {});
+      const base = resolveLocator(page, key);
+      const parsed = parseTarget(key);
+      // Wait for at least one visible match, polling so a hidden first
+      // match does not mask a visible later one. Context loss during a
+      // redirect retries against the new document.
+      let visible: number[] = [];
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        visible = await withNavigationRetry(page, () => visibleIndices(base)).catch(() => [] as number[]);
+        if (visible.length > 0 || Date.now() >= deadline) break;
+        await page.waitForTimeout(100).catch(() => undefined);
       }
-      const box = await locator.boundingBox();
+      if (visible.length === 0) await missing(page, config, target, loc);
+      if (parsed.nth === undefined && visible.length > 1) {
+        throw new TapeError(
+          `ambiguous selector: ${target} matches ${visible.length} visible elements. ` +
+            `Add nth=<0-based occurrence> (or nth=last), exact=true for an exact accessible name, ` +
+            `or a more specific role=/testid=/CSS target instead of clicking the first match.`,
+          { file: config.file, line: loc.line, column: loc.column },
+        );
+      }
+      const chosen =
+        parsed.nth === undefined
+          ? visible[0]!
+          : parsed.nth === "last"
+            ? visible[visible.length - 1]!
+            : visible[parsed.nth];
+      if (chosen === undefined) {
+        throw new TapeError(
+          `selector occurrence out of range: ${target} nth=${parsed.nth} but only ${visible.length} visible element(s) match.`,
+          { file: config.file, line: loc.line, column: loc.column },
+        );
+      }
+      const locator = base.nth(chosen);
+      if (options?.scroll !== false) {
+        await withNavigationRetry(page, () => locator.scrollIntoViewIfNeeded()).catch(() => undefined);
+      }
+      const box = await withNavigationRetry(page, () => locator.boundingBox()).catch(() => null);
       if (!box) await missing(page, config, target, loc);
       const measured = { x: box!.x, y: box!.y, width: box!.width, height: box!.height };
       // boundingBox() and page.mouse share the layout-viewport coordinate
@@ -210,7 +268,7 @@ async function capture(
       const visualScale = await page
         .evaluate(() => window.visualViewport?.scale ?? 1)
         .catch(() => 1);
-      boxes[target] = toFrameBox(measured, visualScale);
+      boxes[key] = toFrameBox(measured, visualScale);
       return measured;
     };
 
@@ -220,7 +278,13 @@ async function capture(
       switch (action.kind) {
         case "goto":
           log(`goto ${action.url}`);
-          await page.goto(action.url, { waitUntil: "load", timeout: 45_000 });
+          if (continuousMode) {
+            await sampleDuring(actionIndex, () =>
+              page.goto(action.url, { waitUntil: "load", timeout: 45_000 }).then(() => undefined),
+            );
+          } else {
+            await page.goto(action.url, { waitUntil: "load", timeout: 45_000 });
+          }
           url = page.url();
           title = await withNavigationRetry(page, () => page.title());
           await withNavigationRetry(page, () =>
@@ -232,8 +296,18 @@ async function capture(
           break;
         case "click": {
           log(`click ${action.target}`);
-          const box = await measure(action.target, action.loc);
-          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+          const box = await measure(action.target, action.loc, action);
+          const runClick = async () => {
+            await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+            await awaitClickDestination(page, config, action);
+            if (continuousMode && !action.waitUrl && !action.waitTarget) {
+              // Retain post-click loading/transition states briefly.
+              await page.waitForLoadState("domcontentloaded", { timeout: 2_000 }).catch(() => undefined);
+              await page.waitForTimeout(250).catch(() => undefined);
+            }
+          };
+          if (continuousMode) await sampleDuring(actionIndex, runClick);
+          else await runClick();
           await shoot();
           break;
         }
@@ -257,7 +331,7 @@ async function capture(
           break;
         case "hover": {
           log(`hover ${action.target}`);
-          const box = await measure(action.target, action.loc);
+          const box = await measure(action.target, action.loc, action);
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           await shoot();
           break;
@@ -270,8 +344,16 @@ async function capture(
           }
           const deltaY = action.direction === "down" ? action.amount : action.direction === "up" ? -action.amount : 0;
           const deltaX = action.direction === "right" ? action.amount : action.direction === "left" ? -action.amount : 0;
-          await page.mouse.wheel(deltaX, deltaY);
-          await page.waitForTimeout(40);
+          if (continuousMode) {
+            await sampleDuring(actionIndex, async () => {
+              await page.mouse.wheel(deltaX, deltaY);
+              // Sample the scroll motion itself, not just the landing.
+              await page.waitForTimeout(400);
+            });
+          } else {
+            await page.mouse.wheel(deltaX, deltaY);
+            await page.waitForTimeout(40);
+          }
           await shoot();
           break;
         }
@@ -285,7 +367,7 @@ async function capture(
           log(`wait ${action.text ?? action.target}`);
           const locator = action.text
             ? page.getByText(action.text, { exact: false }).first()
-            : resolveLocator(page, action.target!);
+            : nthLocator(resolveLocator(page, action.target!), parseTarget(action.target!).nth);
           try {
             if (continuousMode) {
               await sampleDuring(actionIndex, () =>
@@ -337,11 +419,20 @@ async function capture(
           break;
         case "upload": {
           log(`upload ${action.files.join(", ")} -> ${action.target}`);
-          const locator = resolveLocator(page, action.target);
+          const base = resolveLocator(page, action.target);
+          const parsedUpload = parseTarget(action.target);
+          const locator = nthLocator(base, parsedUpload.nth);
           try {
             // Hidden file inputs are the norm (a styled button triggers
             // them), so wait for attached, not visible.
-            await locator.waitFor({ state: "attached", timeout: 10_000 });
+            await base.first().waitFor({ state: "attached", timeout: 10_000 });
+            const attached = await base.count();
+            if (parsedUpload.nth === undefined && attached > 1) {
+              throw new TapeError(
+                `ambiguous selector: ${action.target} matches ${attached} elements. Add nth=<0-based occurrence> or a more specific target.`,
+                { file: config.file, line: action.loc.line, column: action.loc.column },
+              );
+            }
             await locator.setInputFiles(
               action.files.map((file) =>
                 resolveTapePath(config, file, { allowOutsidePaths, label: "Upload file", loc: action.loc }),
@@ -393,7 +484,7 @@ async function capture(
 /** True for Playwright errors caused by a navigation destroying the execution context. */
 export function isNavigationError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /execution context was destroyed|most likely because of a navigation|frame was detached|navigation.*interrupted|page\.screenshot: Timeout/i.test(
+  return /execution context was destroyed|most likely because of a navigation|frame was detached|navigation.*interrupted|page\.screenshot: Timeout|not attached to an active page|session closed|target closed|cannot find context with specified id|no frame with given id|context.*destroyed|detached from (the )?page|page.*has been closed/i.test(
     message,
   );
 }
@@ -416,6 +507,9 @@ export async function withNavigationRetry<T>(
     } catch (error) {
       lastError = error;
       if (!isNavigationError(error) || attempt === attempts - 1) throw error;
+      // Wait for the new document to arrive and settle, then retry the
+      // evaluate/screenshot against it.
+      await page.waitForLoadState("domcontentloaded", { timeout: 5_000 }).catch(() => undefined);
       await page.waitForLoadState("load", { timeout: 5_000 }).catch(() => undefined);
       await page.waitForTimeout(50).catch(() => undefined);
     }
@@ -443,21 +537,113 @@ export function toFrameBox(box: BBox, visualScale: number): BBox {
   };
 }
 
+/** Base locator for a target (all matches; exact/nth applied by callers). */
 function resolveLocator(page: Page, target: string): Locator {
   const parsed = parseTarget(target);
   switch (parsed.kind) {
     case "text":
-      return page.getByText(parsed.text, { exact: true }).first();
+      // Text targets are exact by default; exact=false opts into substring.
+      return page.getByText(parsed.text, { exact: parsed.exact ?? true });
     case "role":
-      return (
-        parsed.name
-          ? page.getByRole(parsed.role as "button", { name: parsed.name })
-          : page.getByRole(parsed.role as "button")
-      ).first();
+      return parsed.name
+        ? page.getByRole(parsed.role as "button", { name: parsed.name, exact: parsed.exact ?? false })
+        : page.getByRole(parsed.role as "button");
     case "testid":
-      return page.getByTestId(parsed.testid).first();
+      return page.getByTestId(parsed.testid);
     case "css":
-      return page.locator(parsed.selector).first();
+      return page.locator(parsed.selector);
+  }
+}
+
+function nthLocator(base: Locator, nth: number | "last" | undefined): Locator {
+  if (nth === undefined) return base.first();
+  return nth === "last" ? base.last() : base.nth(nth);
+}
+
+/** Indices (among all matches) of the currently visible matches. */
+export async function visibleIndices(base: Locator): Promise<number[]> {
+  const flags = await base.evaluateAll((elements) =>
+    elements.map((el) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+    }),
+  );
+  const indices: number[] = [];
+  flags.forEach((visible, index) => {
+    if (visible) indices.push(index);
+  });
+  return indices;
+}
+
+type ClickAction = Extract<Action, { kind: "click" }>;
+
+/**
+ * URL glob to RegExp: `**` crosses path segments, `*` stays inside
+ * one, `?` is one character. A pattern without a query/hash also
+ * matches when the destination carries one, so a done-page glob
+ * also matches the same path with a query string.
+ */
+export function globToRegExp(pattern: string): RegExp {
+  let source = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]!;
+    if (ch === "*") {
+      if (pattern[i + 1] === "*") {
+        source += ".*";
+        i += 1;
+        if (pattern[i + 1] === "/") {
+          i += 1;
+          source += "/?";
+        }
+      } else source += "[^/]*";
+    } else if (ch === "?") source += ".";
+    else source += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  const suffix = /[?#]/.test(pattern) || pattern.endsWith("*") ? "" : "(?:[?#].*)?";
+  return new RegExp(`^${source}${suffix}$`);
+}
+
+/**
+ * Optional post-click destination await: wait-url=<pattern> (Playwright
+ * glob when it contains *, a /regex/, or a plain substring) and/or
+ * wait=<selector> (visible), before the next snapshot is taken.
+ */
+export async function awaitClickDestination(
+  page: Page,
+  config: TapeConfig,
+  action: ClickAction,
+): Promise<void> {
+  const timeout = action.waitTimeoutMs ?? 15_000;
+  if (action.waitUrl) {
+    const pattern = action.waitUrl;
+    try {
+      if (/^\/.+\/[a-z]*$/i.test(pattern)) {
+        const flags = pattern.slice(pattern.lastIndexOf("/") + 1);
+        await page.waitForURL(new RegExp(pattern.slice(1, pattern.lastIndexOf("/")), flags), { timeout });
+      } else if (pattern.includes("*")) {
+        await page.waitForURL(globToRegExp(pattern), { timeout });
+      } else {
+        await page.waitForURL((url) => url.href.includes(pattern), { timeout });
+      }
+    } catch {
+      throw new TapeError(
+        `Click wait-url=${pattern} did not match within ${timeout}ms (current URL: ${page.url()}).`,
+        { file: config.file, line: action.loc.line, column: action.loc.column },
+      );
+    }
+    await page.waitForLoadState("domcontentloaded", { timeout: 5_000 }).catch(() => undefined);
+  }
+  if (action.waitTarget) {
+    const locator = nthLocator(resolveLocator(page, action.waitTarget), parseTarget(action.waitTarget).nth);
+    try {
+      await withNavigationRetry(page, () => locator.waitFor({ state: "visible", timeout }));
+    } catch {
+      throw new TapeError(
+        `Click wait=${action.waitTarget} was not visible within ${timeout}ms after clicking ${action.target}.`,
+        { file: config.file, line: action.loc.line, column: action.loc.column },
+      );
+    }
   }
 }
 

@@ -4,6 +4,7 @@ import type {
   AspectPreset,
   AudioTrack,
   CaptionStyleName,
+  CameraPreset,
   CaptureMode,
   CardSpec,
   ColorSchemeName,
@@ -94,6 +95,8 @@ export function validateTape(doc: TapeDocument): TapeConfig {
   let compareMode: CompareMode = DEFAULTS.compareMode;
   let followCursor = DEFAULTS.followCursor;
   let capture: CaptureMode = DEFAULTS.capture;
+  let camera: CameraPreset = DEFAULTS.camera;
+  let attribution: string | undefined;
   let titleCard: CardSpec | undefined;
   let outroCard: CardSpec | undefined;
   const audio: AudioTrack[] = [];
@@ -237,6 +240,12 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             setCapture: (value) => {
               capture = value;
             },
+            setCamera: (value) => {
+              camera = value;
+            },
+            setAttribution: (value) => {
+              attribution = value;
+            },
           });
           break;
         case "goto": {
@@ -246,9 +255,25 @@ export function validateTape(doc: TapeDocument): TapeConfig {
           actions.push({ kind: "goto", url: statement.url, loc: statement.loc });
           break;
         }
-        case "click":
-          actions.push({ kind: "click", target: statement.target, loc: statement.loc });
+        case "click": {
+          if (statement.waitTimeoutMs !== undefined && (statement.waitTimeoutMs <= 0 || statement.waitTimeoutMs > 120_000)) {
+            issue("Click timeout= must be between 1ms and 120s.", statement.loc.line, statement.loc.column);
+          }
+          if (statement.waitTimeoutMs !== undefined && !statement.waitUrl && !statement.waitTarget) {
+            issue("Click timeout= needs wait-url= or wait= to bound.", statement.loc.line, statement.loc.column);
+          }
+          actions.push({
+            kind: "click",
+            target: statement.target,
+            ...(statement.waitUrl !== undefined ? { waitUrl: statement.waitUrl } : {}),
+            ...(statement.waitTarget !== undefined ? { waitTarget: statement.waitTarget } : {}),
+            ...(statement.waitTimeoutMs !== undefined ? { waitTimeoutMs: statement.waitTimeoutMs } : {}),
+            ...(statement.exact !== undefined ? { exact: statement.exact } : {}),
+            ...(statement.nth !== undefined ? { nth: statement.nth } : {}),
+            loc: statement.loc,
+          });
           break;
+        }
         case "type": {
           const delayMs = statement.delayMs ?? DEFAULTS.typeDelayMs;
           if (delayMs < 0 || delayMs > 2000) {
@@ -263,7 +288,13 @@ export function validateTape(doc: TapeDocument): TapeConfig {
           actions.push({ kind: "key", key: normalizeKey(statement.key), loc: statement.loc });
           break;
         case "hover":
-          actions.push({ kind: "hover", target: statement.target, loc: statement.loc });
+          actions.push({
+            kind: "hover",
+            target: statement.target,
+            ...(statement.exact !== undefined ? { exact: statement.exact } : {}),
+            ...(statement.nth !== undefined ? { nth: statement.nth } : {}),
+            loc: statement.loc,
+          });
           break;
         case "scroll": {
           if (statement.amount === 0 || Math.abs(statement.amount) > 20000) {
@@ -345,6 +376,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             kind: "caption",
             text: statement.text,
             durationMs: statement.durationMs,
+            ...(statement.atCue !== undefined ? { atCue: statement.atCue } : {}),
             loc: statement.loc,
           });
           break;
@@ -509,6 +541,15 @@ export function validateTape(doc: TapeDocument): TapeConfig {
         issue(`Audio at=${track.atCue} has no matching Cue or Chapter. Add Cue "${track.atCue}" where the track should start.`, track.loc.line, track.loc.column);
       }
     }
+    for (const action of actions) {
+      if (action.kind === "caption" && action.atCue !== undefined && !cueNames.has(action.atCue)) {
+        issue(
+          `Caption at=${action.atCue} has no matching Cue or Chapter. Add Cue "${action.atCue}" where the caption should appear.`,
+          action.loc.line,
+          action.loc.column,
+        );
+      }
+    }
   }
 
   if (!actions.some((action) => action.kind === "goto")) {
@@ -569,6 +610,8 @@ export function validateTape(doc: TapeDocument): TapeConfig {
     compareMode,
     followCursor,
     capture,
+    camera,
+    ...(attribution !== undefined ? { attribution } : {}),
     audio,
     outputs,
     actions,
@@ -622,6 +665,8 @@ function applySet(
     setCompareMode: (value: CompareMode) => void;
     setFollowCursor: (value: boolean) => void;
     setCapture: (value: CaptureMode) => void;
+    setCamera: (value: CameraPreset) => void;
+    setAttribution: (value: string | undefined) => void;
   },
 ): void {
   const { key, value, loc } = statement;
@@ -839,6 +884,23 @@ function applySet(
       const mode = value.trim().toLowerCase();
       if (mode === "steps" || mode === "continuous") sinks.setCapture(mode);
       else bad("Capture must be steps or continuous.");
+      break;
+    }
+    case "Camera": {
+      const preset = value.trim().toLowerCase();
+      if (preset === "fit") sinks.setCamera("fit");
+      else if (preset === "zoom" || preset === "auto") sinks.setCamera("zoom");
+      else bad("Camera must be fit (fixed viewport, no auto zoom/pan) or zoom (auto-zoom camera).");
+      break;
+    }
+    case "Attribution": {
+      const text = unquote(value.trim());
+      const lowered = text.toLowerCase();
+      if (lowered === "off" || lowered === "false" || lowered === "none" || text === "") {
+        sinks.setAttribution(undefined);
+      } else if (text.length > 200) {
+        bad("Attribution must be at most 200 characters.");
+      } else sinks.setAttribution(text);
       break;
     }
     default:

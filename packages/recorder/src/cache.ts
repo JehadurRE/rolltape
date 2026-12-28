@@ -5,10 +5,10 @@ import path from "node:path";
 import type { BBox, TapeConfig, TapePathOptions } from "@rolltape/core";
 import { TapeError, effectiveColorScheme, resolveTapeFilePath } from "@rolltape/core";
 
-// Version 4: continuous-capture intermediate frames + real wait
-// durations, and the neutral (no-preference) default color scheme.
-// Older captures must re-record once.
-export const CACHE_VERSION = 4;
+// Version 5: continuous capture also samples goto/click/scroll and
+// Click wait=/wait-url= destinations; exact/nth occurrence targets
+// keep separate boxes. Older captures must re-record once.
+export const CACHE_VERSION = 5;
 
 export interface CaptureManifest {
   version: number;
@@ -45,13 +45,22 @@ export function captureFingerprint(config: TapeConfig, options: TapePathOptions 
         case "goto":
           return [{ kind: "goto", url: action.url }];
         case "click":
-          return [{ kind: "click", target: action.target }];
+          return [
+            {
+              kind: "click",
+              target: action.target,
+              waitUrl: action.waitUrl ?? null,
+              waitTarget: action.waitTarget ?? null,
+              exact: action.exact ?? null,
+              nth: action.nth ?? null,
+            },
+          ];
         case "type":
           return [{ kind: "type", target: action.target ?? null, text: action.text }];
         case "key":
           return [{ kind: "key", key: action.key }];
         case "hover":
-          return [{ kind: "hover", target: action.target }];
+          return [{ kind: "hover", target: action.target, exact: action.exact ?? null, nth: action.nth ?? null }];
         case "scroll":
           return [
             {

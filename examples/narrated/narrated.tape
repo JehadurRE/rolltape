@@ -8,8 +8,7 @@ Audio narration.wav kind=voice at=ready
 
 Goto http://localhost:3000
 Chapter "Start"
-Click "Start"
-Wait text="Ready" 5s
+Click "Start" wait="Ready"
 Cue "ready"
-Caption "Ready — narration starts exactly here" 2s
+Caption "Ready — narration starts exactly here" 2s at=ready
 Click "Next"

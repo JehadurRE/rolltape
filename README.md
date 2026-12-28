@@ -58,8 +58,8 @@ The same `.tape` recording renders to all of these — no re-recording per forma
 | **Interactive HTML player** | `Output demo.html` writes one self-contained file (zero external dependencies, works from `file://`): embedded MP4 + poster, chapter scrubber, captions toggle, click hotspots with seek-on-click, 0.75x–2x speed, fullscreen, keyboard controls. |
 | **Any canvas** | Native size, or exact 16:9 (1920×1080), 1:1 (1080×1080), 9:16 (1080×1920), and 4:3 (1440×1080) via `Set Aspect` — or several at once with `Set Aspects 16:9,1:1,9:16`. |
 | **Subtitles** | `.srt` and `.vtt` caption sidecars with the burned-in timing; the `.vtt` also carries `chapter-N` cues from `Chapter` marks. |
-| **Audio** | `Audio` mixes music/voiceover with fades, music ducked under voice (`sidechaincompress`), loudness-normalised to about −16 LUFS; `Audio … at=<cue>` starts a track at a named `Cue`/`Chapter` for narration alignment, and `--cues cues.json` exports every cue/chapter/action timestamp. `Set Sound on` adds click/keystroke SFX at the real timestamps. |
-| **Narrated tours** | `Set Capture continuous` samples real frames during `Wait`/`Sleep` and keeps real browser pacing (intermediate transitions included); the default `steps` clock stays fast and deterministic. `Set Theme` styles only the video frame — the website `prefers-color-scheme` stays neutral unless you `Set ColorScheme dark`. |
+| **Audio** | `Audio` mixes music/voiceover with fades, music ducked under voice (`sidechaincompress`), loudness-normalised to about −16 LUFS; `Audio … at=<cue>` starts a track and `Caption … at=<cue>` places a caption at a named `Cue`/`Chapter` for narration alignment, and `--cues cues.json` exports every cue/chapter/action plus `pointer-down`/`selector-ready`/`navigation-ready` event timestamps. `Set Sound on` adds click/keystroke SFX at the real timestamps. |
+| **Narrated tours** | `Set Capture continuous` samples real frames during `Goto`/`Click`/`Scroll`/`Wait`/`Sleep` and keeps real browser pacing (loading, scrolling, and navigation included); the default `steps` clock stays fast and deterministic. `Set Camera fit` keeps the viewport fixed for forms/long tutorials. `Set Theme` styles only the video frame — the website `prefers-color-scheme` stays neutral unless you `Set ColorScheme dark`, and the CLI logs the effective scheme on every run. Optional `Set Attribution "…"` adds a footer safe area below the viewport. |
 | **Before/after Compare** | `Compare <before.png\|before.tape>` shows the before state beside the recording, fixed split or animated slider (`Set Compare split\|slider`), with Before/After labels. |
 | **Bangla that renders** | Captions, title cards, and key badges use a font fallback stack with bundled Noto Sans Bengali, so Bangla (and mixed Bangla/English) text shapes correctly instead of tofu — even on CI runners with no Bengali system font. |
 
@@ -251,7 +251,7 @@ flowchart LR
 
 The recorder captures the page without a cursor. The compositor draws the backdrop, window chrome, cubic-bezier cursor, click ripples, zoom, captions, and the optional `made with rolltape` mark. The encoder writes the files.
 
-The cache key is the viewport, `Scale`, locale, color scheme, mask selectors, the `Set Device` preset (mobile user agent and touch), and the actions that change the page (including `Drag` endpoints, the `Highlight` target, `Upload` file contents, and `Mock`/`MockHar` fixtures). `Caption`, `Sleep`, zoom amount, highlight duration, `Background`, `Padding`, `WindowFrame`, `Cursor`, `Font`, `Aspect`, title/outro cards, chapters, `Audio`, `Compare`, `Sound`, `Motion`, and the encoder quality settings are applied after capture. Editing them does not require a new browser run when `.rolltape/cache` is warm. Encoded outputs are cached too (`.rolltape/encoded`): an unchanged tape skips compositing, and an audio edit re-encodes from the cached capture without re-compositing visual frames.
+The cache key is the viewport, `Scale`, locale, color scheme, mask selectors, the `Set Device` preset (mobile user agent and touch), and the actions that change the page (including `Drag` endpoints, the `Highlight` target, `Click` `wait=`/`wait-url=`/`exact=`/`nth=`, `Upload` file contents, and `Mock`/`MockHar` fixtures). `Caption`, `Sleep`, zoom amount, highlight duration, `Background`, `Padding`, `WindowFrame`, `Cursor`, `Font`, `Aspect`, title/outro cards, chapters, `Audio`, `Compare`, `Sound`, `Motion`, `Camera`, `Attribution`, and the encoder quality settings are applied after capture. Editing them does not require a new browser run when `.rolltape/cache` is warm. Encoded outputs are cached too (`.rolltape/encoded`): an unchanged tape skips compositing, and an audio edit re-encodes from the cached capture without re-compositing visual frames.
 
 ## Tape reference
 
@@ -261,6 +261,8 @@ A tape needs one `Goto` with an `http`, `https`, or `file` URL, and it must stay
 
 Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=button[name="Save"]`, or `testid=submit`. Durations look like `500ms` or `1.5s`.
 
+Repeated controls: add `exact=true` (or `role=button[name="Save" exact]`) for an exact accessible name — text targets are exact by default, role names match as substrings without it — and `nth=<n>` (0-based, or `nth=last`) to pick an occurrence among visible matches, e.g. `Click "Delete" nth=1`. Without `nth=`, a target matching multiple visible elements is an ambiguity error reporting the match count and the fix, never a silent first-match click. The same `exact=`/`nth=` options work on `Hover`, and `[nth=1]` / `[exact=true]` suffixes work on any target.
+
 ### Commands
 
 | Command | Syntax | What it does |
@@ -268,18 +270,18 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `Output` | `Output <file> [file...]` | Files to write, one recording for all of them. The extension picks the format: `.gif`, `.mp4`, `.webm`, `.webp`, `.png`, `.apng`, `.srt`/`.vtt` caption sidecars, and `.html` for the interactive embed player. |
 | `Set` | `Set <Key> <value>` | Set one option. Keys are below. |
 | `Goto` | `Goto <url>` | Open an `http`, `https`, or `file` URL. Required. |
-| `Click` | `Click <target>` | Click a target. Draws a ripple on the synthetic cursor. |
+| `Click` | `Click <target> [exact=true] [nth=<n>] [wait-url=<pattern>] [wait=<selector>] [timeout=<duration>]` | Click a target. Draws a ripple on the synthetic cursor. `wait-url=` (glob such as `"**/done"`, a `/regex/`, or a substring) and/or `wait=` await the destination URL / a ready selector before the next snapshot — for form submits and async results. Default timeout 15s. |
 | `Type` | `Type [target] <text> [delay]` | Type into the focused element, or into a target. Delay is per character, default `30ms`, range `0ms`–`2000ms`. |
 | `Key` | `Key <key>` | Press a key or chord. `Cmd` and `Meta` become `Meta`. `Key Enter`, `Key Control+K`. |
 | `Press` | `Press <key>` | Alias of `Key`. |
-| `Hover` | `Hover <target>` | Move the pointer onto a target. |
+| `Hover` | `Hover <target> [exact=true] [nth=<n>]` | Move the pointer onto a target. |
 | `Scroll` | `Scroll [target] <up\|down\|left\|right> <pixels>` | Scroll the page, or a target, by 1–20000 pixels. |
 | `Wait` | `Wait <target>`, `Wait "text"`, `Wait text="Ready"`, or `Wait 1s` | Wait until text or a selector is visible, or wait a duration. Timeout default is 15s, maximum 120s. |
 | `Sleep` | `Sleep <duration>` | Hold the last frame. Maximum 30s. |
 | `Zoom` | `Zoom <target> <scale> [duration]` | Move the camera onto a target. Scale is 1–4. Default duration is 1s. |
 | `Highlight` | `Highlight <target> [duration]` | Spotlight a target: cursor glides to it, the page dims around it, and a glowing outline holds. Default duration is 1.6s, maximum 30s. |
 | `Drag` | `Drag <from> <to> [duration]` | Press on one target, drag to another, release — sliders, sortable lists, pointer-based drags. Default duration is 900ms, range 100ms–30s. Both targets should share a viewport. |
-| `Caption` | `Caption <text> [duration]` | Draw a caption. Default duration is 2s. Maximum 30s. |
+| `Caption` | `Caption <text> [duration] [at=<cue>]` | Draw a caption. Default duration is 2s. Maximum 30s. `at=<cue>` (or `@<cue>`) places it at a named `Cue`/`Chapter` as an overlay, matching `Audio at=`, instead of advancing the sequential clock. |
 | `Mask` | `Mask <selector>` | Redact a CSS selector, on top of the automatic masks. |
 | `Screenshot` | `Screenshot [file]` | Write a PNG of the current composited frame. The last `Screenshot` also chooses the poster used by an `Output` `.png`. With no `Screenshot`, the poster is the frame at 72% of the duration. |
 | `Upload` | `Upload <target> <file> [file...]` | Set files on an `<input type="file">`, hidden inputs included — the styled-button file picker pattern. Paths are relative to the tape file, must exist, and must stay inside the tape directory (see below). Captures one state after the files land. |
@@ -288,7 +290,7 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `TitleCard` | `TitleCard "<title>" ["<subtitle>"] [duration]` | Prepend a title card (backdrop + title/subtitle, caption font stack, so Bangla does not tofu) on the virtual clock. Default duration is 2s, maximum 30s. One per tape. |
 | `OutroCard` | `OutroCard "<title>" ["<subtitle>"] [duration]` | Append an outro card after the recording. Default duration is 2s. One per tape. |
 | `Chapter` | `Chapter "<name>"` | Mark a chapter here. Emitted as MP4 chapter metadata and as `chapter-N` cues in the `.vtt` sidecar; times include any title card. |
-| `Cue` | `Cue "<name>"` | Mark a named narration cue here. Exported by `--cues <file>` (with chapter/action times); `Audio … at=<name>` starts a track at this point. Names must be unique across cues/chapters. |
+| `Cue` | `Cue "<name>"` | Mark a named narration cue here. Exported by `--cues <file>` (with chapter/action and `pointer-down`/`selector-ready`/`navigation-ready` event times); `Audio … at=<name>` starts a track and `Caption … at=<name>` places a caption at this point. Names must be unique across cues/chapters. |
 | `Audio` | `Audio <file> [volume=0.3] [fade=1s] [kind=music\|voice] [at=<cue>]` | Mix background music or a voiceover into MP4 (AAC) and WebM (Opus); GIF/WebP/APNG ignore audio. `at=<cue>` (or `@<cue>`) starts the track at a named `Cue`/`Chapter` instead of t=0. `fade` is fade in and out. Music ducks under `kind=voice` (`sidechaincompress`), and the mix is `loudnorm`ed to about -16 LUFS. Repeat for music + voice. Path is confined to the tape directory. |
 | `Compare` | `Compare <before.png\|before.tape>` | Before/after: a before image, or a `.tape` recorded for its last frame, shown beside the recording with Before/After labels. Layout is `Set Compare`. Path is confined to the tape directory. |
 | `Variant` | `Variant <name=a,b> [name=a,b...]` | Render every combination. Each `Goto` receives `rt.<name>` query parameters. Output names gain a suffix such as `launch-dark-bn.png`. |
@@ -315,14 +317,14 @@ Audio narration-ready.mp3 kind=voice at=ready
 Audio music.mp3 volume=0.2
 
 Goto http://localhost:3000
-Click "Start"
-Wait text="Ready" 5s
+Click "Start" wait="#result"
 Cue "ready"
+Caption "Result ready" at=ready
 Chapter "Results"
 Click "Next"
 ```
 
-`Cue "<name>"` marks a point on the exported clock. `rolltape tour.tape --cues cues.json` writes every cue, chapter, and action with exact `startMs`/`endMs`, so a voice track can be cut to the frame where the action lands; `Audio <file> at=<cue>` (or `@<cue>`) starts that track at the cue instead of t=0. With `Set Capture continuous`, `Wait` and `Sleep` keep their real browser duration and intermediate frames are sampled while they run, so a 2.5s spinner stays 2.5s in the export. The default `Set Capture steps` is unchanged: fast, deterministic still states on a virtual clock.
+`Cue "<name>"` marks a point on the exported clock. `rolltape tour.tape --cues cues.json` writes every cue, chapter, and action with exact `startMs`/`endMs`, plus point events — `pointer-down`, `selector-ready`, and `navigation-ready` — at their actual media timestamps and a `settings` block (`colorScheme`, `camera`, `attribution`), so a voice track can be cut to the frame where the action lands. `Audio <file> at=<cue>` (or `@<cue>`) starts that track at the cue instead of t=0, and `Caption "<text>" at=<cue>` (or `@<cue>`) places a caption at the same point. With `Set Capture continuous`, `Goto`, `Click` (including its `wait=`/`wait-url=` await), `Scroll`, `Wait`, and `Sleep` keep their real browser duration and intermediate frames are sampled while they run — loading states, scrolling, and navigation survive, so a 2.5s spinner stays 2.5s in the export and the following cue lands within one frame of the rendered result. The default `Set Capture steps` is unchanged: fast, deterministic still states on a virtual clock.
 
 ### Settings
 
@@ -333,8 +335,10 @@ Click "Next"
 | `Height` | 200–2160 | `800` | Viewport height in pixels. |
 | `Fps` | 1–60 | `24` | Frames per second. `Set Fps 60` is allowed for MP4/WebM/WebP/APNG; GIF output stays capped at 15 fps and 1200px wide. Higher fps composites and encodes more frames, so render time grows with it. |
 | `Theme` | `light`, `dark`, `both` | `dark` | Video frame/backdrop theme only — it never sets the website `prefers-color-scheme`. `both` renders light and dark frames. |
-| `ColorScheme` | `light`, `dark`, `no-preference` | `no-preference` | The website's `prefers-color-scheme`, decoupled from `Theme`. Neutral by default; `Set ColorScheme dark` is how a page itself opts into dark styling. |
-| `Capture` | `steps`, `continuous` | `steps` | `steps` is the deterministic still-state virtual clock. `continuous` samples real frames during `Wait`/`Sleep`, preserves intermediate transitions and real browser pacing, and keeps page animations running — for narrated walkthroughs. |
+| `ColorScheme` | `light`, `dark`, `no-preference` | `no-preference` | The website's `prefers-color-scheme`, decoupled from `Theme`. Neutral by default; `Set ColorScheme dark` is how a page itself opts into dark styling. Every CLI run logs the effective scheme, e.g. `color scheme: neutral (no-preference) (browser; independent of Set Theme dark)`. |
+| `Capture` | `steps`, `continuous` | `steps` | `steps` is the deterministic still-state virtual clock. `continuous` samples real frames during `Goto`/`Click`/`Scroll`/`Wait`/`Sleep`, preserves loading/scrolling/navigation and real browser pacing, and keeps page animations running — for narrated walkthroughs. |
+| `Camera` | `fit`, `zoom` | `zoom` | `fit` keeps the viewport fixed — no auto zoom/pan and explicit `Zoom` is held — for forms and long tutorials. `zoom` is the auto-zoom camera: nearby clicks merge and each move starts from the current interpolated position, with no recenter jump. |
+| `Attribution` | `"<text>"`, `off` | off | Optional attribution footer in a dedicated safe area below the viewport (native canvas grows taller; 16:9/9:16 reserve the band), readable in light and dark themes. Exposed in the `--cues` manifest `settings`, render summaries, and the GitHub Action manifest. |
 | `Locale` | BCP 47 tag | `en-US` | Browser locale passed to Playwright. `en` is sent as `en-US`, `bn` as `bn-BD`. |
 | `Background` | color or `linear-gradient()` | theme backdrop | Padding behind the window. See the two presets below. |
 | `Padding` | 0–400 | `72` | Pixels of backdrop around the window. |

@@ -44,7 +44,9 @@ export type {
   AudioTrack,
   CardMark,
   CardSpec,
+  CameraPreset,
   CaptureMode,
+  CueEventName,
   ChapterMark,
   ChapterStatement,
   CueMark,
@@ -63,7 +65,7 @@ export { parseTape } from "./parser.js";
 export { resolveTapeFilePath } from "./paths.js";
 export type { TapePathOptions } from "./paths.js";
 export { printStatement, printTape } from "./print.js";
-export { parseTarget, quoteTape } from "./selector.js";
+export { parseTarget, quoteTape, targetKey } from "./selector.js";
 export type { Target } from "./selector.js";
 export { formatBytes, formatDuration, parseBoolean, parseBytes, parseDuration, parseNumber } from "./units.js";
 export {
@@ -93,4 +95,4 @@ export {
   suffixOutputs,
 } from "./variants.js";
 export { buildCueManifest } from "./cues.js";
-export type { CueManifest, CueManifestEntry } from "./cues.js";
+export type { CueManifest, CueManifestEntry, CueManifestSettings } from "./cues.js";

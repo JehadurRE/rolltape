@@ -1,5 +1,5 @@
-import type { Action, BBox, RecordingTimeline, TapeConfig } from "@rolltape/core";
-import { effectiveColorScheme } from "@rolltape/core";
+import type { Action, BBox, CueEventName, RecordingTimeline, TapeConfig } from "@rolltape/core";
+import { effectiveColorScheme, targetKey } from "@rolltape/core";
 import { TIMING, moveDuration } from "./timing.js";
 
 export class MissingBoxError extends Error {
@@ -78,6 +78,8 @@ export function simulateTimeline(options: {
     posterTimes: [],
     locale: config.locale,
     colorScheme: config.colorScheme ?? effectiveColorScheme(config),
+    camera: config.camera ?? "zoom",
+    ...(config.attribution !== undefined ? { attribution: config.attribution } : {}),
   };
 
   // Title/outro cards live on the virtual clock: every mark below is
@@ -126,6 +128,11 @@ export function simulateTimeline(options: {
     timeline.pointer.push({ t, x, y });
   };
 
+  const event = (eventName: CueEventName, target: string) => {
+    timeline.cues!.push({ t, name: `${eventName}:${target}`, kind: "event", event: eventName, target });
+  };
+  const pendingCaptions: { text: string; durationMs: number; atCue: string }[] = [];
+
   const actionLabel = (action: Action): string => {
     switch (action.kind) {
       case "goto": return `goto:${action.url}`;
@@ -152,16 +159,38 @@ export function simulateTimeline(options: {
       timeline.cues!.push({ t, name: actionLabel(action), kind: "action" });
     }
     switch (action.kind) {
-      case "goto":
+      case "goto": {
+        const cont = options.continuous?.waits[actionIndex];
+        if (cont) {
+          // Continuous: loading frames sampled while navigation runs;
+          // navigation-ready lands on the first settled frame.
+          for (const frame of cont.frames) timeline.frames.push({ t: t + frame.offsetMs, file: frame.file });
+          t += cont.durationMs;
+        }
         take();
+        event("navigation-ready", action.url);
         t += TIMING.gotoHold;
         break;
+      }
       case "click": {
-        const box = boxOf(action.target);
+        const box = boxOf(targetKey(action.target, action));
         arrive(box.x + box.width / 2, box.y + box.height / 2);
         timeline.clicks.push({ t, x, y });
+        event("pointer-down", action.target);
+        const cont = options.continuous?.waits[actionIndex];
+        if (cont) {
+          // Continuous: post-click loading/navigation sampled in real
+          // time (including any wait=/wait-url= await), so the ready
+          // events and the result frame share the media timestamp.
+          for (const frame of cont.frames) timeline.frames.push({ t: t + frame.offsetMs, file: frame.file });
+          t += cont.durationMs;
+        }
         take();
-        t += TIMING.clickHold;
+        if (action.waitTarget) event("selector-ready", action.waitTarget);
+        if (action.waitUrl) event("navigation-ready", action.waitUrl);
+        // An awaited click already held on the result; skipping the
+        // click hold keeps a following Cue within one frame of it.
+        if (!action.waitTarget && !action.waitUrl) t += TIMING.clickHold;
         break;
       }
       case "type": {
@@ -169,6 +198,7 @@ export function simulateTimeline(options: {
           const box = boxOf(action.target);
           arrive(box.x + box.width / 2, box.y + box.height / 2);
           timeline.clicks.push({ t, x, y });
+          event("pointer-down", action.target);
           take();
           t += TIMING.typeClickGap;
         }
@@ -185,17 +215,25 @@ export function simulateTimeline(options: {
         take();
         break;
       case "hover": {
-        const box = boxOf(action.target);
+        const box = boxOf(targetKey(action.target, action));
         arrive(box.x + box.width / 2, box.y + box.height / 2);
         t += TIMING.hoverHold;
         take();
         break;
       }
-      case "scroll":
+      case "scroll": {
         if (action.target) boxOf(action.target);
-        t += TIMING.scrollHold;
-        take();
+        const cont = options.continuous?.waits[actionIndex];
+        if (cont) {
+          for (const frame of cont.frames) timeline.frames.push({ t: t + frame.offsetMs, file: frame.file });
+          t += cont.durationMs;
+          take();
+        } else {
+          t += TIMING.scrollHold;
+          take();
+        }
         break;
+      }
       case "wait": {
         const cont = options.continuous?.waits[actionIndex];
         if (!action.target && !action.text) {
@@ -214,6 +252,7 @@ export function simulateTimeline(options: {
           t += TIMING.waitHold;
           take();
         }
+        event("selector-ready", action.text ?? action.target ?? "");
         break;
       }
       case "sleep": {
@@ -249,6 +288,7 @@ export function simulateTimeline(options: {
         const from = { x: fromBox.x + fromBox.width / 2, y: fromBox.y + fromBox.height / 2 };
         const to = { x: toBox.x + toBox.width / 2, y: toBox.y + toBox.height / 2 };
         arrive(from.x, from.y);
+        event("pointer-down", action.from);
         const start = t;
         timeline.drags.push({ t: start, durationMs: action.durationMs, from, to });
         // Intermediate keyframes keep the held pointer on a near-straight
@@ -270,8 +310,14 @@ export function simulateTimeline(options: {
         break;
       }
       case "caption":
-        timeline.captions.push({ t, text: action.text, durationMs: action.durationMs });
-        t += action.durationMs;
+        if (action.atCue !== undefined) {
+          // Cue-placed caption (like Audio at=): an overlay at the cue
+          // timestamp; it does not advance the sequential clock.
+          pendingCaptions.push({ text: action.text, durationMs: action.durationMs, atCue: action.atCue });
+        } else {
+          timeline.captions.push({ t, text: action.text, durationMs: action.durationMs });
+          t += action.durationMs;
+        }
         break;
       case "screenshot":
         timeline.posterTimes.push(t);
@@ -303,9 +349,18 @@ export function simulateTimeline(options: {
     throw new Error(`capture produced ${states.length} states but the timeline consumed ${stateIndex}.`);
   }
 
+  for (const pending of pendingCaptions) {
+    const mark = timeline.cues!.find(
+      (cue) => (cue.kind === "cue" || cue.kind === "chapter") && cue.name === pending.atCue,
+    );
+    if (!mark) throw new Error(`Caption at=${pending.atCue} has no matching Cue or Chapter in the recording.`);
+    timeline.captions.push({ t: mark.t, text: pending.text, durationMs: pending.durationMs });
+  }
+  timeline.captions.sort((a, b) => a.t - b.t);
   timeline.frames.sort((a, b) => a.t - b.t);
   timeline.cues!.sort((a, b) => a.t - b.t);
-  timeline.durationMs = Math.max(t + (config.outroCard?.durationMs ?? 0), 1);
+  const captionEnd = timeline.captions.reduce((end, caption) => Math.max(end, caption.t + caption.durationMs), 0);
+  timeline.durationMs = Math.max(t + (config.outroCard?.durationMs ?? 0), captionEnd, 1);
   if (timeline.frames.length === 0) {
     throw new Error("tape did not capture any frames. Add a Goto.");
   }

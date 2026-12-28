@@ -16,6 +16,10 @@ const PAGE = `<!doctype html>
 <button id="start">Start</button>
 <button id="next">Next</button>
 <p id="result" hidden>Ready</p>
+<button id="slow">Slow</button>
+<p id="slow-result" hidden>Slow ready</p>
+<div style="height:1600px"></div>
+<p id="bottom">Bottom</p>
 <form action="/done" method="get"><button id="submit" type="submit">Submit form</button></form>
 <script>
   document.querySelector('#scheme').textContent =
@@ -23,13 +27,31 @@ const PAGE = `<!doctype html>
   document.querySelector('#start').onclick = () => {
     setTimeout(() => { document.querySelector('#result').hidden = false; }, 1200);
   };
+  document.querySelector('#slow').onclick = () => {
+    setTimeout(() => { document.querySelector('#slow-result').hidden = false; }, 2500);
+  };
 </script>`;
 const DONE = `<!doctype html><title>Done</title><p>Landed</p><button id="after">After redirect</button>`;
+const CONTROLS = `<!doctype html><title>Controls</title>
+<button>Save</button><button>Save draft</button>
+<button>Delete</button><button>Delete</button>
+<p id="picked"></p>
+<script>
+  document.querySelectorAll('button').forEach((button, index) => {
+    button.onclick = () => { document.querySelector('#picked').textContent = 'picked ' + index + ' ' + button.textContent; };
+  });
+</script>`;
 
 async function serve() {
   const server = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end(request.url?.startsWith("/done") ? DONE : PAGE);
+    if (request.url?.startsWith("/slow-page")) {
+      setTimeout(() => response.end(PAGE), 900);
+      return;
+    }
+    response.end(
+      request.url?.startsWith("/done") ? DONE : request.url?.startsWith("/controls") ? CONTROLS : PAGE,
+    );
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -158,6 +180,215 @@ describe("v0.7.0 issue #18", () => {
       expect(ready!.endMs).toBe(manifest.durationMs);
       expect(manifest.cues.some((c) => c.kind === "action")).toBe(true);
       expect(summary.outputs[0]?.bytes).toBeGreaterThan(1000);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("v0.7.0 follow-up", () => {
+  it("2.5s async result: continuous wait preserved, cue within one frame of the result", async () => {
+    const server = await serve();
+    const dir = await mkdtemp(path.join(tmpdir(), "rolltape-v070-25s-"));
+    try {
+      const { timeline } = await recordTape({
+        config: config(
+          `${HEAD}Set Fps 24\nSet Capture continuous\nGoto ${server.url}\nClick "Slow" wait="#slow-result"\nCue "ready"\nCaption "Slow ready" at=ready\nSleep 300ms\n`,
+          dir,
+        ),
+        cacheDir: path.join(dir, "cache"),
+        noCache: true,
+      });
+      const cue = timeline.cues?.find((c) => c.kind === "cue" && c.name === "ready");
+      const pointerDown = timeline.cues?.find((c) => c.event === "pointer-down");
+      const selectorReady = timeline.cues?.find((c) => c.event === "selector-ready");
+      const navigationReady = timeline.cues?.find((c) => c.event === "navigation-ready");
+      expect(cue).toBeTruthy();
+      expect(pointerDown).toBeTruthy();
+      expect(selectorReady).toBeTruthy();
+      expect(navigationReady).toBeTruthy();
+      // The 2.5s browser wait is preserved on the media clock.
+      expect(cue!.t - pointerDown!.t).toBeGreaterThanOrEqual(2400);
+      expect(cue!.t - pointerDown!.t).toBeLessThan(3200);
+      // Cue + selector-ready land within one frame (24fps) of the
+      // rendered result frame.
+      const frameMs = 1000 / 24;
+      const resultFrame = [...timeline.frames].reverse().find((f) => f.t <= cue!.t + frameMs);
+      expect(Math.abs(selectorReady!.t - cue!.t)).toBeLessThanOrEqual(frameMs);
+      expect(resultFrame).toBeTruthy();
+      expect(Math.abs(resultFrame!.t - cue!.t)).toBeLessThanOrEqual(frameMs);
+      // Loading states were sampled while waiting.
+      expect(timeline.frames.some((f) => f.file.includes("cont-"))).toBe(true);
+      // Caption placed at the cue, matching Audio at=.
+      expect(timeline.captions).toContainEqual(
+        expect.objectContaining({ text: "Slow ready", t: cue!.t }),
+      );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("continuous capture retains navigation loading and scrolling", async () => {
+    const server = await serve();
+    const dir = await mkdtemp(path.join(tmpdir(), "rolltape-v070-nav-"));
+    try {
+      const { timeline } = await recordTape({
+        config: config(
+          `${HEAD}Set Capture continuous\nGoto ${server.url}slow-page\nScroll down 900\nWait text="Bottom" 5s\n`,
+          dir,
+        ),
+        cacheDir: path.join(dir, "cache"),
+        noCache: true,
+      });
+      const navigationReady = timeline.cues?.find((c) => c.event === "navigation-ready");
+      expect(navigationReady).toBeTruthy();
+      // The 900ms server delay is on the media clock, with sampled
+      // loading frames before navigation-ready.
+      expect(navigationReady!.t).toBeGreaterThanOrEqual(800);
+      expect(timeline.frames.some((f) => f.file.includes("cont-") && f.t < navigationReady!.t)).toBe(true);
+      // Scrolling sampled intermediate frames too.
+      const scrollAction = timeline.cues?.find((c) => c.kind === "action" && c.name === "scroll:down");
+      expect(
+        timeline.frames.some((f) => f.file.includes("cont-") && f.t >= (scrollAction?.t ?? 0)),
+      ).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("Click wait-url= and wait= await the destination before the snapshot", async () => {
+    const server = await serve();
+    const dir = await mkdtemp(path.join(tmpdir(), "rolltape-v070-waiturl-"));
+    try {
+      const { timeline } = await recordTape({
+        config: config(
+          `${HEAD}Goto ${server.url}\nClick "Submit form" wait-url="**/done" wait="After redirect"\nClick "After redirect"\n`,
+          dir,
+        ),
+        cacheDir: path.join(dir, "cache"),
+        noCache: true,
+      });
+      expect(timeline.clicks).toHaveLength(2);
+      expect(timeline.cues?.some((c) => c.event === "navigation-ready" && c.target === "**/done")).toBe(true);
+      expect(timeline.cues?.some((c) => c.event === "selector-ready" && c.target === "After redirect")).toBe(true);
+      await expect(
+        recordTape({
+          config: config(
+            `${HEAD}Goto ${server.url}\nClick "Submit form" wait-url="**/never" timeout=1500ms\n`,
+            dir,
+          ),
+          cacheDir: path.join(dir, "cache2"),
+          noCache: true,
+        }),
+      ).rejects.toThrow(/wait-url=\*\*\/never did not match/);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("exact accessible name, nth occurrence, and ambiguity reporting", async () => {
+    const server = await serve();
+    const dir = await mkdtemp(path.join(tmpdir(), "rolltape-v070-selectors-"));
+    try {
+      const exact = await recordTape({
+        config: config(
+          `${HEAD}Goto ${server.url}controls\nClick role=button[name="Save" exact]\nWait text="picked 0 Save" 5s\n`,
+          dir,
+        ),
+        cacheDir: path.join(dir, "cache"),
+        noCache: true,
+      });
+      expect(exact.timeline.clicks).toHaveLength(1);
+
+      const nth = await recordTape({
+        config: config(
+          `${HEAD}Goto ${server.url}controls\nClick "Delete" nth=1\nWait text="picked 3 Delete" 5s\n`,
+          dir,
+        ),
+        cacheDir: path.join(dir, "cache2"),
+        noCache: true,
+      });
+      expect(nth.timeline.clicks).toHaveLength(1);
+
+      // Repeated control without nth=: clear ambiguity, not a silent click.
+      await expect(
+        recordTape({
+          config: config(`${HEAD}Goto ${server.url}controls\nClick "Delete"\n`, dir),
+          cacheDir: path.join(dir, "cache3"),
+          noCache: true,
+        }),
+      ).rejects.toThrow(/ambiguous selector: Delete matches 2 visible elements.*nth=/);
+
+      // Substring accessible name matching Save + Save draft is ambiguous;
+      // exact=true (previous case) resolves it.
+      await expect(
+        recordTape({
+          config: config(`${HEAD}Goto ${server.url}controls\nClick role=button[name="Save"]\n`, dir),
+          cacheDir: path.join(dir, "cache4"),
+          noCache: true,
+        }),
+      ).rejects.toThrow(/ambiguous selector:.*matches 2 visible elements/);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("transient context-loss retry covers CDP detach errors on evaluate and screenshot", async () => {
+    for (const message of [
+      "page.evaluate: Not attached to an active page",
+      "page.screenshot: Not attached to an active page",
+      "Protocol error (Page.captureScreenshot): Session closed. Most likely the page has been closed.",
+      "page.evaluate: Cannot find context with specified id",
+      "frame was detached",
+    ]) {
+      expect(isNavigationError(new Error(message))).toBe(true);
+    }
+    const page = { waitForLoadState: async () => undefined, waitForTimeout: async () => undefined };
+    let calls = 0;
+    const value = await withNavigationRetry(page as never, async () => {
+      calls += 1;
+      if (calls < 3) throw new Error("page.screenshot: Not attached to an active page");
+      return "shot";
+    });
+    expect(value).toBe("shot");
+    expect(calls).toBe(3);
+  });
+
+  it("CLI log shows the effective color scheme; attribution settings reach outputs and cues manifest", async () => {
+    const server = await serve();
+    const dir = await mkdtemp(path.join(tmpdir(), "rolltape-v070-attribution-"));
+    try {
+      const tape = path.join(dir, "demo.tape");
+      await writeFile(
+        tape,
+        `Output ${path.join(dir, "out.png")}\n${HEAD}Set Theme dark\nSet Camera fit\nSet Attribution "Built with Acme"\nGoto ${server.url}\nCue "ready"\n`,
+      );
+      const logs: string[] = [];
+      const cuesFile = path.join(dir, "cues.json");
+      const summary = await renderTape({
+        file: tape,
+        cacheDir: path.join(dir, "cache"),
+        cuesFile,
+        log: (message) => logs.push(message),
+      });
+      expect(logs).toContain("color scheme: neutral (no-preference) (browser; independent of Set Theme dark)");
+      expect(summary.outputs[0]).toMatchObject({
+        colorScheme: "no-preference",
+        camera: "fit",
+        attribution: "Built with Acme",
+      });
+      // Native height: 500 page + 42 chrome + 48 padding + 56 footer.
+      expect(summary.outputs[0]?.height).toBe(500 + 42 + 48 + 56);
+      const manifest = JSON.parse(await readFile(cuesFile, "utf8")) as {
+        settings: Record<string, string>;
+        cues: { kind: string; event?: string }[];
+      };
+      expect(manifest.settings).toEqual({
+        colorScheme: "no-preference",
+        camera: "fit",
+        attribution: "Built with Acme",
+      });
+      expect(manifest.cues.some((c) => c.kind === "event" && c.event === "navigation-ready")).toBe(true);
     } finally {
       await server.close();
     }

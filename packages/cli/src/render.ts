@@ -5,6 +5,7 @@ import { compositeRecording, styleFromConfig } from "@rolltape/compositor";
 import {
   TapeError,
   buildCueManifest,
+  effectiveColorScheme,
   expandVariants,
   filterVariants,
   insertSuffix,
@@ -50,6 +51,20 @@ export interface RenderedFile {
   width: number;
   height: number;
   durationMs: number;
+  /** Effective browser color scheme, independent of Set Theme. */
+  colorScheme?: string;
+  camera?: string;
+  attribution?: string;
+}
+
+/** One-line effective browser color scheme for the CLI run log. */
+export function colorSchemeLog(config: TapeConfig): string {
+  const scheme = effectiveColorScheme(config);
+  const label = scheme === "no-preference" ? "neutral (no-preference)" : scheme;
+  const source = config.colorSchemeExplicit
+    ? "Set ColorScheme"
+    : `independent of Set Theme ${config.theme}`;
+  return `color scheme: ${label} (browser; ${source})`;
 }
 
 export interface RenderSummary {
@@ -68,6 +83,9 @@ interface FrameMeta {
   width: number;
   height: number;
   durationMs: number;
+  colorScheme?: string;
+  camera?: string;
+  attribution?: string;
 }
 
 function decorate(file: EncodedFile, meta: FrameMeta): RenderedFile {
@@ -81,6 +99,9 @@ function decorate(file: EncodedFile, meta: FrameMeta): RenderedFile {
     width: meta.width,
     height: meta.height,
     durationMs: meta.durationMs,
+    ...(meta.colorScheme !== undefined ? { colorScheme: meta.colorScheme } : {}),
+    ...(meta.camera !== undefined ? { camera: meta.camera } : {}),
+    ...(meta.attribution !== undefined ? { attribution: meta.attribution } : {}),
   };
   if (file.withinBudget !== undefined) rendered.withinBudget = file.withinBudget;
   return rendered;
@@ -139,6 +160,7 @@ async function renderResolved(
   for (const item of resolved) {
     variants.push(item.label);
     options.log?.(`render ${item.label === "default" ? path.basename(options.file ?? "tape") : item.label}`);
+    options.log?.(colorSchemeLog(item.config));
     const recorded = await recordTape({
       config: item.config,
       cacheDir: options.cacheDir,
@@ -153,7 +175,18 @@ async function renderResolved(
         resolved.length > 1 ? insertSuffix(options.cuesFile, item.id) : options.cuesFile,
       );
       await mkdir(path.dirname(cuePath), { recursive: true });
-      await writeFile(cuePath, `${JSON.stringify(buildCueManifest(recorded.timeline), null, 2)}\n`);
+      await writeFile(
+        cuePath,
+        `${JSON.stringify(
+          buildCueManifest(recorded.timeline, {
+            colorScheme: effectiveColorScheme(item.config),
+            camera: item.config.camera ?? "zoom",
+            ...(item.config.attribution !== undefined ? { attribution: item.config.attribution } : {}),
+          }),
+          null,
+          2,
+        )}\n`,
+      );
       cueFiles.push(cuePath);
     }
 
@@ -228,6 +261,11 @@ async function renderResolved(
         ...encodeOptions,
         hotspots: composite.hotspots,
       });
+      const settingsMeta = {
+        colorScheme: effectiveColorScheme(item.config),
+        camera: item.config.camera ?? "zoom",
+        ...(item.config.attribution !== undefined ? { attribution: item.config.attribution } : {}),
+      };
       const meta: FrameMeta = {
         variant: item.label,
         frames: composite.frameCount,
@@ -235,6 +273,7 @@ async function renderResolved(
         width: composite.width,
         height: composite.height,
         durationMs: recorded.timeline.durationMs,
+        ...settingsMeta,
       };
       outputs.push(...encoded.map((file) => decorate(file, meta)));
       if (encodedKey) {
@@ -264,6 +303,7 @@ async function renderResolved(
               width: social.width,
               height: social.height,
               durationMs: recorded.timeline.durationMs,
+              ...settingsMeta,
             }),
           ),
         );
@@ -304,6 +344,7 @@ async function renderResolved(
               width: extra.result.width,
               height: extra.result.height,
               durationMs: recorded.timeline.durationMs,
+              ...settingsMeta,
             }),
           ),
         );
@@ -435,8 +476,8 @@ async function encodedCacheKey(
   const material = {
     // Bump when compositor/encoder output changes, so an upgraded
     // rolltape never serves stale encoded outputs from .rolltape.
-    // v4: HTML player stage/caption layout and mobile hotspot mapping.
-    v: 5,
+    // v6: attribution footer safe area + Camera fit preset.
+    v: 6,
     captureHash,
     config: rest,
     formats: config.outputs.map((output) => output.format),

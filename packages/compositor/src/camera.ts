@@ -1,6 +1,6 @@
-import type { CaptionMark, ClickMark, MotionName, PointerKeyframe, RecordingTimeline, ZoomMark } from "@rolltape/core";
+import type { CameraPreset, CaptionMark, ClickMark, MotionName, PointerKeyframe, RecordingTimeline, ZoomMark } from "@rolltape/core";
 import { cursorAt } from "./cursor.js";
-import { EASE_OUT, clamp } from "./easing.js";
+import { EASE_IN_OUT, clamp } from "./easing.js";
 
 export interface Camera {
   cx: number;
@@ -28,7 +28,12 @@ export function buildZoomSpans(
   timeline: Pick<RecordingTimeline, "clicks" | "zooms" | "captions" | "durationMs">,
   autoZoom: boolean,
   zoomScale: number,
+  camera: CameraPreset = "zoom",
 ): ZoomSpan[] {
+  // Set Camera fit: the viewport stays fixed — no auto zoom, no pan,
+  // and explicit Zoom marks are held too, so forms/long tutorials
+  // never move under the viewer.
+  if (camera === "fit") return [];
   const spans: ZoomSpan[] = [];
   if (autoZoom) {
     for (const click of timeline.clicks) spans.push(autoSpan(click, zoomScale));
@@ -91,9 +96,12 @@ export function cameraAt(
   for (const span of spans) {
     if (t < span.t0 || t > span.t1) continue;
     let weight: number;
-    if (t < span.tIn) weight = EASE_OUT(span.tIn === span.t0 ? 1 : clamp((t - span.t0) / (span.tIn - span.t0), 0, 1));
+    // Ease-in-out weights: a merging span starts from the currently
+    // interpolated camera with near-zero velocity, so two clicks
+    // 300ms apart move the crop continuously instead of lurching.
+    if (t < span.tIn) weight = EASE_IN_OUT(span.tIn === span.t0 ? 1 : clamp((t - span.t0) / (span.tIn - span.t0), 0, 1));
     else if (t < span.tOut) weight = 1;
-    else weight = 1 - EASE_OUT(span.t1 === span.tOut ? 1 : clamp((t - span.tOut) / (span.t1 - span.tOut), 0, 1));
+    else weight = 1 - EASE_IN_OUT(span.t1 === span.tOut ? 1 : clamp((t - span.tOut) / (span.t1 - span.tOut), 0, 1));
     if (weight <= 0) continue;
     restWeight *= 1 - Math.min(weight, 1);
     weight *= span.priority;

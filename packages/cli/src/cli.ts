@@ -7,7 +7,7 @@ import { Command, CommanderError } from "commander";
 import pc from "picocolors";
 import { expandVariants, formatTapeError, formatTapeIssues, parseBytes, parseTape, TapeError, TapeValidationError, validateTape } from "@rolltape/core";
 import { assertTapeFiles, recordToTape } from "@rolltape/recorder";
-import { formatByteSize, renderTape } from "./render.js";
+import { colorSchemeLog, formatByteSize, renderTape } from "./render.js";
 import { watchTape } from "./watch.js";
 import { TEMPLATE_FIXTURES, TEMPLATE_NAMES, TEMPLATES, isTemplateName } from "./template.js";
 
@@ -129,7 +129,7 @@ export function buildProgram(): Command {
     .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font/Audio/Compare paths outside the tape directory (trusted local use)")
     .option("--variant <pair...>", "render one matrix cell, for example theme=dark")
     .option("--verbose", "print capture and composite progress")
-    .option("--cues <file>", "write exported Cue/Chapter/action timestamps (ms) as JSON for narration alignment")
+    .option("--cues <file>", "write exported Cue/Chapter/action/event timestamps (ms) as JSON for narration alignment")
     .option("--watch", "re-render whenever the tape changes, and serve a preview of the latest output")
     .option("--watch-port <port>", "preview port for --watch (0 picks a free port)", "4317")
     .action(async (file: string, opts: {
@@ -167,7 +167,11 @@ export function buildProgram(): Command {
           verbose: opts.verbose,
           cuesFile: opts.cues,
           log: (message) => {
-            if (opts.verbose) console.log(`${pc.dim("·")} ${message}`);
+            // The effective browser color scheme is always logged, so a
+            // neutral page under a dark frame is never a surprise.
+            if (opts.verbose || message.startsWith("color scheme:")) {
+              console.log(`${pc.dim("·")} ${message}`);
+            }
           },
         });
       const report = (summary: Awaited<ReturnType<typeof renderTape>>) => {
@@ -224,7 +228,7 @@ export async function checkFile(
   await assertTapeFiles(config, { allowOutsidePaths: options.allowOutsidePaths });
   const variants = expandVariants(config);
   const outputs = config.outputs.map((output) => `${output.file} (${output.format})`).join(", ");
-  return `${doc.statements.length} statements · ${config.width}×${config.height} @${config.scale}x · ${config.fps} fps · ${variants.length} variant${variants.length === 1 ? "" : "s"} · ${outputs}`;
+  return `${doc.statements.length} statements · ${config.width}×${config.height} @${config.scale}x · ${config.fps} fps · ${variants.length} variant${variants.length === 1 ? "" : "s"} · ${colorSchemeLog(config)} · camera ${config.camera ?? "zoom"}${config.attribution ? ` · attribution "${config.attribution}"` : ""} · ${outputs}`;
 }
 
 function printError(error: unknown): void {

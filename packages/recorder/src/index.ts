@@ -13,7 +13,7 @@ export { eventsToTape, recordToTape } from "./codegen.js";
 export type { RecordedDomEvent } from "./codegen.js";
 export { SENSITIVE_RULES, applyMasks, containsSensitive, findSensitiveMatches } from "./mask.js";
 export type { SensitiveMatch } from "./mask.js";
-export { assertTapeFiles, deviceContextOptions, isNavigationError, recordTape, toFrameBox, withNavigationRetry } from "./record.js";
+export { assertTapeFiles, awaitClickDestination, deviceContextOptions, isNavigationError, recordTape, toFrameBox, visibleIndices, withNavigationRetry } from "./record.js";
 export type { RecordResult } from "./record.js";
 export { withDevServer, waitForHttp } from "./serve.js";
 export { MissingBoxError, expectedStateCount, simulateTimeline } from "./simulate.js";
