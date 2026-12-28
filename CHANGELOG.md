@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.2
+
+### Fixed
+
+- npmjs.com now shows the README. `npm publish` reads `packages/cli/README.md` for registry metadata before running the `prepack` lifecycle script, so copying the README only in `prepack` left rolltape@0.6.1 with "This package does not have a README". The docs copy (`packages/cli/scripts/copy-docs.mjs`) now runs during `build` and explicitly in the publish workflow before `npm publish`, with a non-empty check on `README.md`/`LICENSE`; relative links and images are rewritten to absolute GitHub URLs so they render on npmjs.com.
+- GitHub Action: `out-dir: ..` is now rejected when `upload` is true (previously only `../<dir>` was), matching the in-workspace requirement.
+
 ## 0.6.1
 
 ### Fixed
