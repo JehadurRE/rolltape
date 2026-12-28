@@ -56,6 +56,17 @@ jobs:
           upload: "true"
           artifact-name: rolltape-action-upload-smoke
 
+  # Download in a later job. GitHub Artifacts v4 can briefly hide a just
+  # finalized upload from same-job lookups, so download-artifact raced the
+  # upload and failed with "Artifact not found for name:
+  # rolltape-action-upload-smoke". needs: waits until the upload job has
+  # finished, which is the supported way to consume a workflow artifact.
+  action-upload-verify:
+    needs: action-upload
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
       - name: Download the uploaded artifact
         uses: actions/download-artifact@v4
         with:
