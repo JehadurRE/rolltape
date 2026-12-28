@@ -46,7 +46,7 @@ export function parseActionInputs(raw: Record<string, string | undefined>, works
   };
   if (config.upload) {
     const relative = path.relative(root, config.outDir);
-    if (relative === "" || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
       throw new ActionInputError(
         "out-dir must be a directory inside the workspace (not the workspace itself) when upload is true, so the artifact contains only the renders.",
       );

@@ -1,6 +1,6 @@
 {
   "name": "@rolltape/recorder",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Deterministic Playwright recorder for rolltape tapes",
   "type": "module",
   "main": "./dist/index.js",

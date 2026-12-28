@@ -1,9 +1,4 @@
-import { copyFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const repoRoot = path.resolve(packageRoot, "../..");
-
-await copyFile(path.join(repoRoot, "README.md"), path.join(packageRoot, "README.md"));
-await copyFile(path.join(repoRoot, "LICENSE"), path.join(packageRoot, "LICENSE"));
+// Kept for compatibility; the real work lives in copy-docs.mjs, which also
+// runs during `build` and in publish.yml before `npm publish` starts
+// (npm reads the README for registry metadata before `prepack` runs).
+import "./copy-docs.mjs";

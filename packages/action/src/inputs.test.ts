@@ -55,6 +55,7 @@ describe("action inputs", () => {
   it("requires an in-workspace out-dir when uploading the artifact", () => {
     expect(() => parseActionInputs({ "out-dir": "." }, workspace)).toThrow(/out-dir/);
     expect(() => parseActionInputs({ "out-dir": "../renders" }, workspace)).toThrow(/out-dir/);
+    expect(() => parseActionInputs({ "out-dir": ".." }, workspace)).toThrow(/out-dir/);
     expect(parseActionInputs({ "out-dir": "../renders", upload: "false" }, workspace).upload).toBe(false);
     expect(() => parseActionInputs({ "artifact-name": ".." }, workspace)).toThrow(/artifact-name/);
   });

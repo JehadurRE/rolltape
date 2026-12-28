@@ -66,6 +66,16 @@ jobs:
         if: steps.version.outputs.already == 'false'
         run: pnpm build
 
+      # npm reads README.md for registry metadata BEFORE the prepack
+      # lifecycle script runs, so the docs must exist on disk before
+      # `npm publish` starts (rolltape@0.6.1 shipped with no README).
+      - name: Copy README and LICENSE for npm
+        if: steps.version.outputs.already == 'false'
+        run: |
+          node packages/cli/scripts/copy-docs.mjs
+          test -s packages/cli/README.md
+          test -s packages/cli/LICENSE
+
       - name: Publish to npm
         if: steps.version.outputs.already == 'false'
         working-directory: packages/cli
