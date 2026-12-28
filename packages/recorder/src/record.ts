@@ -189,7 +189,16 @@ async function capture(
         // loading frame is safe to keep.
         throw new Error("sample frame dropped: masks not applied to the new document yet");
       }
-      await page.screenshot({ path: file, type: "png", animations: "allow", timeout: 3_000 });
+      try {
+        await page.screenshot({ path: file, type: "png", animations: "allow", timeout: 3_000 });
+      } catch (error) {
+        // CDP can refuse a screenshot mid-navigation ("Unable to
+        // capture screenshot" / detach); one short retry usually lands
+        // the loading frame instead of dropping it.
+        if (!isNavigationError(error)) throw error;
+        await page.waitForTimeout(120).catch(() => undefined);
+        await page.screenshot({ path: file, type: "png", animations: "allow", timeout: 3_000 });
+      }
     };
     // Continuous capture: sample real frames while a Wait/Sleep runs so
     // intermediate transitions and browser pacing survive the export.
@@ -491,7 +500,7 @@ async function capture(
 /** True for Playwright errors caused by a navigation destroying the execution context. */
 export function isNavigationError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /execution context was destroyed|most likely because of a navigation|frame was detached|navigation.*interrupted|page\.screenshot: Timeout|not attached to an active page|session closed|target closed|cannot find context with specified id|no frame with given id|context.*destroyed|detached from (the )?page|page.*has been closed/i.test(
+  return /execution context was destroyed|most likely because of a navigation|frame was detached|navigation.*interrupted|page\.screenshot: Timeout|not attached to an active page|session closed|target closed|cannot find context with specified id|no frame with given id|context.*destroyed|detached from (the )?page|page.*has been closed|unable to capture screenshot/i.test(
     message,
   );
 }

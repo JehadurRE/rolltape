@@ -46,7 +46,7 @@ async function serve() {
   const server = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     if (request.url?.startsWith("/slow-page")) {
-      setTimeout(() => response.end(PAGE), 900);
+      setTimeout(() => response.end(PAGE), 1400);
       return;
     }
     response.end(
@@ -242,7 +242,7 @@ describe("v0.7.0 follow-up", () => {
       });
       const navigationReady = timeline.cues?.find((c) => c.event === "navigation-ready");
       expect(navigationReady).toBeTruthy();
-      // The 900ms server delay is on the media clock, with sampled
+      // The 1.4s server delay is on the media clock, with sampled
       // loading frames before navigation-ready.
       expect(navigationReady!.t).toBeGreaterThanOrEqual(800);
       expect(timeline.frames.some((f) => f.file.includes("cont-") && f.t < navigationReady!.t)).toBe(true);
@@ -340,6 +340,7 @@ describe("v0.7.0 follow-up", () => {
       "Protocol error (Page.captureScreenshot): Session closed. Most likely the page has been closed.",
       "page.evaluate: Cannot find context with specified id",
       "frame was detached",
+      "page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot",
     ]) {
       expect(isNavigationError(new Error(message))).toBe(true);
     }
