@@ -179,7 +179,14 @@ async function capture(
         page.waitForTimeout(300).then(() => false),
       ]).catch(() => false);
       if (masked) lastMaskedUrl = page.url();
-      else if (page.url() !== "about:blank" && page.url() !== lastMaskedUrl) {
+      else if (
+        lastMaskedUrl !== "" &&
+        page.url() !== "about:blank" &&
+        page.url() !== lastMaskedUrl
+      ) {
+        // First navigation (nothing masked yet): the visible document
+        // is still the blank/previous one while evaluate hangs, so the
+        // loading frame is safe to keep.
         throw new Error("sample frame dropped: masks not applied to the new document yet");
       }
       await page.screenshot({ path: file, type: "png", animations: "allow", timeout: 3_000 });
