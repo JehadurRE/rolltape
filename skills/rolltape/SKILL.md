@@ -55,7 +55,10 @@ Sleep 800ms
 - Devices: `Set Device iphone-15|pixel-8|ipad` presets viewport, device frame, and mobile UA/touch; or `Set WindowFrame iphone|android|tablet` for the frame alone (`Set StatusBar false` hides the status bar).
 - Cards/chapters: `TitleCard "Hi" "Sub" 2s`, `OutroCard "Bye"`, `Chapter "Intro"` (MP4 metadata + VTT chapter cues).
 - Audio: `Set Sound on` for click/keystroke SFX; `Audio music.mp3 volume=0.3 fade=1s` and `Audio voice.wav kind=voice` for music/voiceover (MP4 AAC, WebM Opus; GIF/WebP/APNG ignore it). Paths stay inside the tape directory.
-- Camera/compare: `Set Motion spring` (critically damped; `smooth` is the default), `Set FollowCursor true`, and `Compare before.png` with `Set Compare split|slider` for before/after.
+- Camera/compare: `Set Motion spring` (critically damped; `smooth` is the default), `Set FollowCursor true`, `Set Camera fit` (fixed viewport, no auto zoom/pan; `zoom` is the default), and `Compare before.png` with `Set Compare split|slider` for before/after.
+- Narrated tours: `Set Capture continuous` keeps real pacing and samples loading/scrolling/navigation; `Cue "ready"` + `Audio voice.wav kind=voice at=ready` / `Caption "…" at=ready` align narration and captions, and `--cues cues.json` exports cue/chapter/action plus pointer-down/selector-ready/navigation-ready timestamps. `Set Theme` never sets the page scheme (neutral unless `Set ColorScheme dark`); the CLI logs the effective scheme.
+- Precise clicks: `Click "Submit" wait-url="**/done" wait="#result"` awaits the destination; `exact=true` / `role=button[name="Save" exact]` and `nth=1` disambiguate repeated controls (multiple visible matches without `nth=` are an error, not a silent click).
+- `Set Attribution "Built with Acme"` (off by default) adds a footer safe area below the viewport on native/16:9/9:16 exports.
 
 ## Variants
 

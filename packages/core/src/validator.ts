@@ -4,6 +4,8 @@ import type {
   AspectPreset,
   AudioTrack,
   CaptionStyleName,
+  CameraPreset,
+  CaptureMode,
   CardSpec,
   ColorSchemeName,
   CompareMode,
@@ -92,6 +94,9 @@ export function validateTape(doc: TapeDocument): TapeConfig {
   let motion: MotionName = DEFAULTS.motion;
   let compareMode: CompareMode = DEFAULTS.compareMode;
   let followCursor = DEFAULTS.followCursor;
+  let capture: CaptureMode = DEFAULTS.capture;
+  let camera: CameraPreset = DEFAULTS.camera;
+  let attribution: string | undefined;
   let titleCard: CardSpec | undefined;
   let outroCard: CardSpec | undefined;
   const audio: AudioTrack[] = [];
@@ -232,6 +237,15 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             setFollowCursor: (value) => {
               followCursor = value;
             },
+            setCapture: (value) => {
+              capture = value;
+            },
+            setCamera: (value) => {
+              camera = value;
+            },
+            setAttribution: (value) => {
+              attribution = value;
+            },
           });
           break;
         case "goto": {
@@ -241,9 +255,25 @@ export function validateTape(doc: TapeDocument): TapeConfig {
           actions.push({ kind: "goto", url: statement.url, loc: statement.loc });
           break;
         }
-        case "click":
-          actions.push({ kind: "click", target: statement.target, loc: statement.loc });
+        case "click": {
+          if (statement.waitTimeoutMs !== undefined && (statement.waitTimeoutMs <= 0 || statement.waitTimeoutMs > 120_000)) {
+            issue("Click timeout= must be between 1ms and 120s.", statement.loc.line, statement.loc.column);
+          }
+          if (statement.waitTimeoutMs !== undefined && !statement.waitUrl && !statement.waitTarget) {
+            issue("Click timeout= needs wait-url= or wait= to bound.", statement.loc.line, statement.loc.column);
+          }
+          actions.push({
+            kind: "click",
+            target: statement.target,
+            ...(statement.waitUrl !== undefined ? { waitUrl: statement.waitUrl } : {}),
+            ...(statement.waitTarget !== undefined ? { waitTarget: statement.waitTarget } : {}),
+            ...(statement.waitTimeoutMs !== undefined ? { waitTimeoutMs: statement.waitTimeoutMs } : {}),
+            ...(statement.exact !== undefined ? { exact: statement.exact } : {}),
+            ...(statement.nth !== undefined ? { nth: statement.nth } : {}),
+            loc: statement.loc,
+          });
           break;
+        }
         case "type": {
           const delayMs = statement.delayMs ?? DEFAULTS.typeDelayMs;
           if (delayMs < 0 || delayMs > 2000) {
@@ -258,7 +288,13 @@ export function validateTape(doc: TapeDocument): TapeConfig {
           actions.push({ kind: "key", key: normalizeKey(statement.key), loc: statement.loc });
           break;
         case "hover":
-          actions.push({ kind: "hover", target: statement.target, loc: statement.loc });
+          actions.push({
+            kind: "hover",
+            target: statement.target,
+            ...(statement.exact !== undefined ? { exact: statement.exact } : {}),
+            ...(statement.nth !== undefined ? { nth: statement.nth } : {}),
+            loc: statement.loc,
+          });
           break;
         case "scroll": {
           if (statement.amount === 0 || Math.abs(statement.amount) > 20000) {
@@ -340,6 +376,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             kind: "caption",
             text: statement.text,
             durationMs: statement.durationMs,
+            ...(statement.atCue !== undefined ? { atCue: statement.atCue } : {}),
             loc: statement.loc,
           });
           break;
@@ -431,6 +468,9 @@ export function validateTape(doc: TapeDocument): TapeConfig {
         case "chapter":
           actions.push({ kind: "chapter", name: statement.name, loc: statement.loc });
           break;
+        case "cue":
+          actions.push({ kind: "cue", name: statement.name, loc: statement.loc });
+          break;
         case "audio": {
           if (!statement.file.trim()) issue("Audio needs a file path.", statement.loc.line, statement.loc.column);
           if (statement.volume < 0 || statement.volume > 2) {
@@ -444,6 +484,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             volume: statement.volume,
             fadeMs: statement.fadeMs,
             kind: statement.kind,
+            ...(statement.atCue !== undefined ? { atCue: statement.atCue } : {}),
             loc: statement.loc,
           });
           break;
@@ -484,6 +525,30 @@ export function validateTape(doc: TapeDocument): TapeConfig {
     } catch (error) {
       if (error instanceof TapeError) issues.push(error);
       else throw error;
+    }
+  }
+
+  {
+    const cueNames = new Map<string, { line: number; column: number }>();
+    for (const action of actions) {
+      if (action.kind !== "cue" && action.kind !== "chapter") continue;
+      if (cueNames.has(action.name)) {
+        issue(`cue/chapter name '${action.name}' is declared more than once; Audio at= would be ambiguous.`, action.loc.line, action.loc.column);
+      } else cueNames.set(action.name, action.loc);
+    }
+    for (const track of audio) {
+      if (track.atCue !== undefined && !cueNames.has(track.atCue)) {
+        issue(`Audio at=${track.atCue} has no matching Cue or Chapter. Add Cue "${track.atCue}" where the track should start.`, track.loc.line, track.loc.column);
+      }
+    }
+    for (const action of actions) {
+      if (action.kind === "caption" && action.atCue !== undefined && !cueNames.has(action.atCue)) {
+        issue(
+          `Caption at=${action.atCue} has no matching Cue or Chapter. Add Cue "${action.atCue}" where the caption should appear.`,
+          action.loc.line,
+          action.loc.column,
+        );
+      }
     }
   }
 
@@ -544,6 +609,9 @@ export function validateTape(doc: TapeDocument): TapeConfig {
     motion,
     compareMode,
     followCursor,
+    capture,
+    camera,
+    ...(attribution !== undefined ? { attribution } : {}),
     audio,
     outputs,
     actions,
@@ -596,6 +664,9 @@ function applySet(
     setMotion: (value: MotionName) => void;
     setCompareMode: (value: CompareMode) => void;
     setFollowCursor: (value: boolean) => void;
+    setCapture: (value: CaptureMode) => void;
+    setCamera: (value: CameraPreset) => void;
+    setAttribution: (value: string | undefined) => void;
   },
 ): void {
   const { key, value, loc } = statement;
@@ -809,6 +880,29 @@ function applySet(
       else sinks.setFollowCursor(flag);
       break;
     }
+    case "Capture": {
+      const mode = value.trim().toLowerCase();
+      if (mode === "steps" || mode === "continuous") sinks.setCapture(mode);
+      else bad("Capture must be steps or continuous.");
+      break;
+    }
+    case "Camera": {
+      const preset = value.trim().toLowerCase();
+      if (preset === "fit") sinks.setCamera("fit");
+      else if (preset === "zoom" || preset === "auto") sinks.setCamera("zoom");
+      else bad("Camera must be fit (fixed viewport, no auto zoom/pan) or zoom (auto-zoom camera).");
+      break;
+    }
+    case "Attribution": {
+      const text = unquote(value.trim());
+      const lowered = text.toLowerCase();
+      if (lowered === "off" || lowered === "false" || lowered === "none" || text === "") {
+        sinks.setAttribution(undefined);
+      } else if (text.length > 200) {
+        bad("Attribution must be at most 200 characters.");
+      } else sinks.setAttribution(text);
+      break;
+    }
     default:
       bad(`unknown setting '${key}'.`);
   }
@@ -949,10 +1043,15 @@ export function estimateDuration(actions: Action[]): number {
   return total;
 }
 
+/**
+ * The website's prefers-color-scheme. Deliberately decoupled from
+ * Set Theme (which styles only the video frame/backdrop): without an
+ * explicit Set ColorScheme the browser stays neutral
+ * (no-preference), so a dark frame never restyles the page.
+ */
 export function effectiveColorScheme(config: TapeConfig): ColorSchemeName {
   if (config.colorSchemeExplicit && config.colorScheme) return config.colorScheme;
-  if (config.theme === "light" || config.theme === "dark") return config.theme;
-  return "dark";
+  return "no-preference";
 }
 
 export function parseAspect(raw: string): AspectName | null {

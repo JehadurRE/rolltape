@@ -40,9 +40,10 @@ const COMMAND_DOCS = {
     example: "Goto http://localhost:3000",
   },
   Click: {
-    syntax: 'Click <target>',
-    summary: 'Click visible text, a CSS selector, role=button[name="Save"], or testid=submit.',
-    example: 'Click "New project"',
+    syntax: 'Click <target> [exact=true] [nth=<n>|last] [wait-url=<pattern>] [wait=<selector>] [timeout=<duration>]',
+    summary:
+      'Click visible text, a CSS selector, role=button[name="Save"] (add exact inside the brackets or exact=true for an exact accessible name), or testid=submit. nth= picks the 0-based occurrence among visible matches; without it, multiple visible matches are an ambiguity error with the match count. wait-url=/wait= await a destination URL pattern (glob, /regex/, or substring) and/or a ready selector before the next snapshot.',
+    example: 'Click "Submit" wait-url="**/done" wait="#result"',
   },
   Type: {
     syntax: 'Type [target] <text> [delay]',
@@ -60,9 +61,9 @@ const COMMAND_DOCS = {
     example: "Press Control+K",
   },
   Hover: {
-    syntax: "Hover <target>",
-    summary: "Move the pointer over a target.",
-    example: 'Hover "Save"',
+    syntax: "Hover <target> [exact=true] [nth=<n>|last]",
+    summary: "Move the pointer over a target. exact=/nth= disambiguate repeated controls, as with Click.",
+    example: 'Hover "Save" nth=1',
   },
   Scroll: {
     syntax: "Scroll [target] <up|down|left|right> <pixels>",
@@ -95,9 +96,10 @@ const COMMAND_DOCS = {
     example: 'Drag "#card" "#done" 900ms',
   },
   Caption: {
-    syntax: 'Caption <text> [duration]',
-    summary: "Draw a lower-third caption. Default duration is 2s.",
-    example: 'Caption "Charts update live" 2s',
+    syntax: 'Caption <text> [duration] [at=<cue>|@<cue>]',
+    summary:
+      "Draw a lower-third caption. Default duration is 2s. at=<cue> (or @<cue>) places the caption at a named Cue/Chapter timestamp as an overlay, matching Audio at=, instead of advancing the sequential clock.",
+    example: 'Caption "Result ready" at=ready',
   },
   Mask: {
     syntax: "Mask <selector>",
@@ -139,10 +141,16 @@ const COMMAND_DOCS = {
     summary: "Mark a chapter at this point. Emitted as MP4 chapter metadata and VTT chapter cues; times include any title card.",
     example: 'Chapter "Checkout"',
   },
+  Cue: {
+    syntax: 'Cue "<name>"',
+    summary:
+      "Mark a named narration cue at this point. Exported with Chapter/action and pointer-down/selector-ready/navigation-ready event times via --cues <file>; Audio at=<name> starts a track here and Caption at=<name> places a caption here.",
+    example: 'Cue "ready"',
+  },
   Audio: {
-    syntax: "Audio <file> [volume=0.3] [fade=1s] [kind=music|voice]",
-    summary: "Mix background music or a voiceover into MP4 (AAC) and WebM (Opus); GIF/WebP/APNG ignore audio. Music ducks under voice with sidechaincompress, loudnorm targets -16 LUFS. Path is relative to the tape and confined to its directory.",
-    example: "Audio music.mp3 volume=0.3 fade=1s",
+    syntax: "Audio <file> [volume=0.3] [fade=1s] [kind=music|voice] [at=<cue>]",
+    summary: "Mix background music or a voiceover into MP4 (AAC) and WebM (Opus); GIF/WebP/APNG ignore audio. at=<cue> (or @<cue>) starts the track at a named Cue/Chapter for narration alignment. Music ducks under voice with sidechaincompress, loudnorm targets -16 LUFS. Path is relative to the tape and confined to its directory.",
+    example: "Audio narration.mp3 kind=voice at=ready",
   },
   Compare: {
     syntax: "Compare <before.png|before.tape>",
@@ -184,7 +192,7 @@ const SETTING_DOCS = {
   Theme: {
     values: "light | dark | both",
     default: DEFAULTS.theme,
-    summary: "Page color scheme. both renders light and dark.",
+    summary: "Video frame/backdrop theme only; it never sets the website prefers-color-scheme. both renders light and dark frames.",
     example: "Set Theme dark",
   },
   Background: {
@@ -273,9 +281,30 @@ const SETTING_DOCS = {
   },
   ColorScheme: {
     values: "light | dark | no-preference",
-    default: "from Theme",
-    summary: "prefers-color-scheme. Prefer Set Theme unless you need to override it.",
+    default: "no-preference (neutral)",
+    summary: "The website's prefers-color-scheme, decoupled from Set Theme. Without it the page stays neutral; set dark/light only when the page itself should restyle.",
     example: "Set ColorScheme dark",
+  },
+  Capture: {
+    values: "steps | continuous",
+    default: "steps",
+    summary:
+      "steps is the deterministic still-state clock. continuous samples real frames during Goto/Click/Scroll/Wait/Sleep (loading, scrolling, and navigation included) and keeps real browser pacing, for narrated walkthroughs.",
+    example: "Set Capture continuous",
+  },
+  Camera: {
+    values: "fit | zoom",
+    default: "zoom",
+    summary:
+      "fit keeps the viewport fixed (no auto zoom/pan, explicit Zoom held) for forms and long tutorials. zoom is the auto-zoom camera; nearby clicks merge and each move starts from the current interpolated position.",
+    example: "Set Camera fit",
+  },
+  Attribution: {
+    values: '"<text>" | off',
+    default: "off",
+    summary:
+      "Optional attribution footer in a dedicated safe area below the viewport, readable in light/dark themes and native/16:9/9:16 exports. Off by default; exposed in the cues manifest and render/action manifest settings.",
+    example: 'Set Attribution "Built with Acme"',
   },
   MaxGifSize: {
     values: "50KB–50MB",

@@ -4,6 +4,8 @@ import path from "node:path";
 import { compositeRecording, styleFromConfig } from "@rolltape/compositor";
 import {
   TapeError,
+  buildCueManifest,
+  effectiveColorScheme,
   expandVariants,
   filterVariants,
   insertSuffix,
@@ -31,6 +33,8 @@ export interface RenderOptions {
   /** Trusted local opt-in (`--allow-outside-paths`): tape file paths may leave the tape directory. */
   allowOutsidePaths?: boolean;
   variant?: string[];
+  /** Write exported cue/chapter/action timestamps as JSON to this file. */
+  cuesFile?: string;
   verbose?: boolean;
   cacheDir?: string;
   log?: (message: string) => void;
@@ -47,9 +51,24 @@ export interface RenderedFile {
   width: number;
   height: number;
   durationMs: number;
+  /** Effective browser color scheme, independent of Set Theme. */
+  colorScheme?: string;
+  camera?: string;
+  attribution?: string;
+}
+
+/** One-line effective browser color scheme for the CLI run log. */
+export function colorSchemeLog(config: TapeConfig): string {
+  const scheme = effectiveColorScheme(config);
+  const label = scheme === "no-preference" ? "neutral (no-preference)" : scheme;
+  const source = config.colorSchemeExplicit
+    ? "Set ColorScheme"
+    : `independent of Set Theme ${config.theme}`;
+  return `color scheme: ${label} (browser; ${source})`;
 }
 
 export interface RenderSummary {
+  cueFiles?: string[];
   outputs: RenderedFile[];
   fromCache: boolean[];
   /** Encoded outputs reused without re-compositing visual frames. */
@@ -64,6 +83,9 @@ interface FrameMeta {
   width: number;
   height: number;
   durationMs: number;
+  colorScheme?: string;
+  camera?: string;
+  attribution?: string;
 }
 
 function decorate(file: EncodedFile, meta: FrameMeta): RenderedFile {
@@ -77,6 +99,9 @@ function decorate(file: EncodedFile, meta: FrameMeta): RenderedFile {
     width: meta.width,
     height: meta.height,
     durationMs: meta.durationMs,
+    ...(meta.colorScheme !== undefined ? { colorScheme: meta.colorScheme } : {}),
+    ...(meta.camera !== undefined ? { camera: meta.camera } : {}),
+    ...(meta.attribution !== undefined ? { attribution: meta.attribution } : {}),
   };
   if (file.withinBudget !== undefined) rendered.withinBudget = file.withinBudget;
   return rendered;
@@ -128,12 +153,14 @@ async function renderResolved(
   options: RenderOptions & { cacheDir: string },
 ): Promise<RenderSummary> {
   const outputs: RenderedFile[] = [];
+  const cueFiles: string[] = [];
   const fromCache: boolean[] = [];
   const encodedFromCache: boolean[] = [];
   const variants: string[] = [];
   for (const item of resolved) {
     variants.push(item.label);
     options.log?.(`render ${item.label === "default" ? path.basename(options.file ?? "tape") : item.label}`);
+    options.log?.(colorSchemeLog(item.config));
     const recorded = await recordTape({
       config: item.config,
       cacheDir: options.cacheDir,
@@ -143,6 +170,25 @@ async function renderResolved(
       log: options.log,
     });
     fromCache.push(recorded.fromCache);
+    if (options.cuesFile) {
+      const cuePath = path.resolve(
+        resolved.length > 1 ? insertSuffix(options.cuesFile, item.id) : options.cuesFile,
+      );
+      await mkdir(path.dirname(cuePath), { recursive: true });
+      await writeFile(
+        cuePath,
+        `${JSON.stringify(
+          buildCueManifest(recorded.timeline, {
+            colorScheme: effectiveColorScheme(item.config),
+            camera: item.config.camera ?? "zoom",
+            ...(item.config.attribution !== undefined ? { attribution: item.config.attribution } : {}),
+          }),
+          null,
+          2,
+        )}\n`,
+      );
+      cueFiles.push(cuePath);
+    }
 
     const audio = resolveAudio(item.config, recorded.timeline, options.allowOutsidePaths);
     const compareFile = item.config.compare
@@ -215,6 +261,11 @@ async function renderResolved(
         ...encodeOptions,
         hotspots: composite.hotspots,
       });
+      const settingsMeta = {
+        colorScheme: effectiveColorScheme(item.config),
+        camera: item.config.camera ?? "zoom",
+        ...(item.config.attribution !== undefined ? { attribution: item.config.attribution } : {}),
+      };
       const meta: FrameMeta = {
         variant: item.label,
         frames: composite.frameCount,
@@ -222,6 +273,7 @@ async function renderResolved(
         width: composite.width,
         height: composite.height,
         durationMs: recorded.timeline.durationMs,
+        ...settingsMeta,
       };
       outputs.push(...encoded.map((file) => decorate(file, meta)));
       if (encodedKey) {
@@ -251,6 +303,7 @@ async function renderResolved(
               width: social.width,
               height: social.height,
               durationMs: recorded.timeline.durationMs,
+              ...settingsMeta,
             }),
           ),
         );
@@ -291,6 +344,7 @@ async function renderResolved(
               width: extra.result.width,
               height: extra.result.height,
               durationMs: recorded.timeline.durationMs,
+              ...settingsMeta,
             }),
           ),
         );
@@ -315,15 +369,28 @@ async function renderResolved(
       await rm(work, { recursive: true, force: true });
     }
   }
-  return { outputs, fromCache, encodedFromCache, variants };
+  return { outputs, fromCache, encodedFromCache, variants, ...(cueFiles.length ? { cueFiles } : {}) };
 }
 
 /** Audio tracks resolved/confined, plus SFX events when Set Sound is on. */
 function resolveAudio(
   config: TapeConfig,
-  timeline: { clicks: { t: number }[]; typed?: { t: number }[]; keys: { t: number }[] },
+  timeline: {
+    clicks: { t: number }[];
+    typed?: { t: number }[];
+    keys: { t: number }[];
+    cues?: { t: number; name: string; kind: string }[];
+    chapters?: { t: number; name: string }[];
+  },
   allowOutsidePaths?: boolean,
 ): AudioRequest | undefined {
+  const cueTime = (name: string): number => {
+    const mark =
+      timeline.cues?.find((cue) => cue.kind !== "action" && cue.name === name) ??
+      timeline.chapters?.find((chapter) => chapter.name === name);
+    if (!mark) throw new Error(`Audio at=${name} has no matching Cue or Chapter in the recording.`);
+    return mark.t;
+  };
   const tracks = (config.audio ?? []).map((track) => ({
     file: resolveTapeFilePath(config.file, track.file, {
       allowOutsidePaths,
@@ -333,6 +400,7 @@ function resolveAudio(
     volume: track.volume,
     fadeMs: track.fadeMs,
     kind: track.kind,
+    ...(track.atCue !== undefined ? { startMs: cueTime(track.atCue) } : {}),
   }));
   const sfx: SfxEvent[] = config.sound
     ? [
@@ -408,8 +476,8 @@ async function encodedCacheKey(
   const material = {
     // Bump when compositor/encoder output changes, so an upgraded
     // rolltape never serves stale encoded outputs from .rolltape.
-    // v4: HTML player stage/caption layout and mobile hotspot mapping.
-    v: 4,
+    // v6: attribution footer safe area + Camera fit preset.
+    v: 6,
     captureHash,
     config: rest,
     formats: config.outputs.map((output) => output.format),

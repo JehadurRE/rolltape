@@ -1,6 +1,6 @@
-import type { CaptionMark, ClickMark, MotionName, PointerKeyframe, RecordingTimeline, ZoomMark } from "@rolltape/core";
+import type { CameraPreset, CaptionMark, ClickMark, MotionName, PointerKeyframe, RecordingTimeline, ZoomMark } from "@rolltape/core";
 import { cursorAt } from "./cursor.js";
-import { EASE_OUT, clamp, lerp } from "./easing.js";
+import { EASE_IN_OUT, clamp } from "./easing.js";
 
 export interface Camera {
   cx: number;
@@ -28,7 +28,12 @@ export function buildZoomSpans(
   timeline: Pick<RecordingTimeline, "clicks" | "zooms" | "captions" | "durationMs">,
   autoZoom: boolean,
   zoomScale: number,
+  camera: CameraPreset = "zoom",
 ): ZoomSpan[] {
+  // Set Camera fit: the viewport stays fixed — no auto zoom, no pan,
+  // and explicit Zoom marks are held too, so forms/long tutorials
+  // never move under the viewer.
+  if (camera === "fit") return [];
   const spans: ZoomSpan[] = [];
   if (autoZoom) {
     for (const click of timeline.clicks) spans.push(autoSpan(click, zoomScale));
@@ -75,32 +80,49 @@ export function cameraAt(
 ): Camera {
   if (options.motion === "spring") return springCameraAt(spans, t, viewport, options);
   const resting: Camera = { cx: viewport.width / 2, cy: viewport.height / 2, scale: 1 };
-  const active = spans.filter((span) => t >= span.t0 && t <= span.t1);
-  if (active.length === 0) return clampCamera(resting, viewport);
-  active.sort((a, b) => a.priority - b.priority || a.t0 - b.t0);
-  const span = active[active.length - 1]!;
-  let camera: Camera;
-  if (t < span.tIn) {
-    const p = EASE_OUT(span.tIn === span.t0 ? 1 : clamp((t - span.t0) / (span.tIn - span.t0), 0, 1));
-    camera = {
-      cx: lerp(viewport.width / 2, span.cx, p),
-      cy: lerp(viewport.height / 2, span.cy, p),
-      scale: lerp(1, span.scale, p),
-    };
-  } else if (t < span.tOut) {
-    camera = { cx: span.cx, cy: span.cy, scale: span.scale };
-    if (options.followCursor && options.pointer) {
+  // Continuous blending: every active span contributes with a weight
+  // that eases in, holds, and eases out, blended against the resting
+  // camera (whose weight is the product of 1-weight over spans). A
+  // single span reproduces the old ease exactly and lands on its
+  // target at full weight; when spans overlap (back-to-back clicks,
+  // typing) the newest span fades in from the currently rendered
+  // camera instead of snapping back to the viewport center, and the
+  // older span fades out underneath it. No abrupt recentering.
+  let restWeight = 1;
+  let weightSum = 0;
+  let cx = 0;
+  let cy = 0;
+  let scale = 0;
+  for (const span of spans) {
+    if (t < span.t0 || t > span.t1) continue;
+    let weight: number;
+    // Ease-in-out weights: a merging span starts from the currently
+    // interpolated camera with near-zero velocity, so two clicks
+    // 300ms apart move the crop continuously instead of lurching.
+    if (t < span.tIn) weight = EASE_IN_OUT(span.tIn === span.t0 ? 1 : clamp((t - span.t0) / (span.tIn - span.t0), 0, 1));
+    else if (t < span.tOut) weight = 1;
+    else weight = 1 - EASE_IN_OUT(span.t1 === span.tOut ? 1 : clamp((t - span.tOut) / (span.t1 - span.tOut), 0, 1));
+    if (weight <= 0) continue;
+    restWeight *= 1 - Math.min(weight, 1);
+    weight *= span.priority;
+    let targetX = span.cx;
+    let targetY = span.cy;
+    if (options.followCursor && options.pointer && t >= span.tIn && t < span.tOut) {
       const pointer = cursorAt(options.pointer, t);
-      camera = { cx: pointer.x, cy: pointer.y, scale: span.scale };
+      targetX = pointer.x;
+      targetY = pointer.y;
     }
-  } else {
-    const p = EASE_OUT(span.t1 === span.tOut ? 1 : clamp((t - span.tOut) / (span.t1 - span.tOut), 0, 1));
-    camera = {
-      cx: lerp(span.cx, viewport.width / 2, p),
-      cy: lerp(span.cy, viewport.height / 2, p),
-      scale: lerp(span.scale, 1, p),
-    };
+    weightSum += weight;
+    cx += targetX * weight;
+    cy += targetY * weight;
+    scale += span.scale * weight;
   }
+  const denom = restWeight + weightSum;
+  const camera: Camera = {
+    cx: (resting.cx * restWeight + cx) / denom,
+    cy: (resting.cy * restWeight + cy) / denom,
+    scale: (resting.scale * restWeight + scale) / denom,
+  };
   return clampCamera(camera, viewport);
 }
 

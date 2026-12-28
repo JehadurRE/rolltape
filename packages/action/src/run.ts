@@ -19,6 +19,9 @@ export interface ActionOutput {
   width?: number;
   height?: number;
   durationMs?: number;
+  colorScheme?: string;
+  camera?: string;
+  attribution?: string;
 }
 
 export interface ActionRunResult {
@@ -160,6 +163,9 @@ export async function runAction(options: {
       if (output.height !== undefined) recorded.height = output.height;
       if (output.durationMs !== undefined) recorded.durationMs = output.durationMs;
       if (output.variant !== undefined) recorded.variant = output.variant;
+      if (output.colorScheme !== undefined) recorded.colorScheme = output.colorScheme;
+      if (output.camera !== undefined) recorded.camera = output.camera;
+      if (output.attribution !== undefined) recorded.attribution = output.attribution;
       manifestOutputs.push(recorded);
       log(`${label} ${diff.status} ${diff.method}`);
     }
@@ -237,6 +243,9 @@ interface ManifestOutput {
   height?: number;
   durationMs?: number;
   variant?: string;
+  colorScheme?: string;
+  camera?: string;
+  attribution?: string;
   diff: {
     status: string;
     ratio: number;

@@ -25,6 +25,7 @@ export const COMMANDS = [
   "TitleCard",
   "OutroCard",
   "Chapter",
+  "Cue",
   "Audio",
   "Compare",
 ] as const;
@@ -63,6 +64,9 @@ export const SET_KEYS = [
   "Motion",
   "Compare",
   "FollowCursor",
+  "Capture",
+  "Camera",
+  "Attribution",
 ] as const;
 
 export type SetKey = (typeof SET_KEYS)[number];
@@ -90,6 +94,16 @@ export interface GotoStatement extends Located {
 export interface ClickStatement extends Located {
   type: "click";
   target: string;
+  /** Await a URL pattern (glob, or substring when it has no *) after the click. */
+  waitUrl?: string;
+  /** Await a ready selector after the click, before the next snapshot. */
+  waitTarget?: string;
+  /** Timeout for waitUrl/waitTarget. Default 15s. */
+  waitTimeoutMs?: number;
+  /** Exact accessible-name / text match (role targets; text is exact by default). */
+  exact?: boolean;
+  /** 0-based occurrence among visible matches, or "last". */
+  nth?: number | "last";
 }
 
 export interface TypeStatement extends Located {
@@ -107,6 +121,8 @@ export interface KeyStatement extends Located {
 export interface HoverStatement extends Located {
   type: "hover";
   target: string;
+  exact?: boolean;
+  nth?: number | "last";
 }
 
 export interface ScrollStatement extends Located {
@@ -152,6 +168,8 @@ export interface CaptionStatement extends Located {
   type: "caption";
   text: string;
   durationMs: number;
+  /** Place this caption at a named Cue/Chapter instead of the sequential clock. */
+  atCue?: string;
 }
 
 export interface MaskStatement extends Located {
@@ -218,6 +236,11 @@ export interface ChapterStatement extends Located {
   name: string;
 }
 
+export interface CueStatement extends Located {
+  type: "cue";
+  name: string;
+}
+
 export type AudioKind = "music" | "voice";
 
 export interface AudioStatement extends Located {
@@ -226,6 +249,8 @@ export interface AudioStatement extends Located {
   volume: number;
   fadeMs: number;
   kind: AudioKind;
+  /** Start this track at a named Cue/Chapter instead of t=0. */
+  atCue?: string;
 }
 
 export interface CompareStatement extends Located {
@@ -258,6 +283,7 @@ export type Statement =
   | TitleCardStatement
   | OutroCardStatement
   | ChapterStatement
+  | CueStatement
   | AudioStatement
   | CompareStatement;
 
@@ -301,8 +327,13 @@ export interface AudioTrack {
   volume: number;
   fadeMs: number;
   kind: AudioKind;
+  atCue?: string;
   loc: SourceSpan;
 }
+
+export type CaptureMode = "steps" | "continuous";
+/** fit: viewport fixed, no auto zoom/pan. zoom: existing auto-zoom camera. */
+export type CameraPreset = "fit" | "zoom";
 export type CursorStyle = "smooth" | "none";
 export type CaptionStyleName = "lower-third" | "subtitle" | "minimal";
 export type ColorSchemeName = "light" | "dark" | "no-preference";
@@ -320,10 +351,19 @@ export interface OutputSpec {
 
 export type Action =
   | { kind: "goto"; url: string; loc: SourceSpan }
-  | { kind: "click"; target: string; loc: SourceSpan }
+  | {
+      kind: "click";
+      target: string;
+      waitUrl?: string;
+      waitTarget?: string;
+      waitTimeoutMs?: number;
+      exact?: boolean;
+      nth?: number | "last";
+      loc: SourceSpan;
+    }
   | { kind: "type"; target?: string; text: string; delayMs: number; loc: SourceSpan }
   | { kind: "key"; key: string; loc: SourceSpan }
-  | { kind: "hover"; target: string; loc: SourceSpan }
+  | { kind: "hover"; target: string; exact?: boolean; nth?: number | "last"; loc: SourceSpan }
   | {
       kind: "scroll";
       target?: string;
@@ -336,7 +376,7 @@ export type Action =
   | { kind: "zoom"; target: string; scale: number; durationMs: number; loc: SourceSpan }
   | { kind: "highlight"; target: string; durationMs: number; loc: SourceSpan }
   | { kind: "drag"; from: string; to: string; durationMs: number; loc: SourceSpan }
-  | { kind: "caption"; text: string; durationMs: number; loc: SourceSpan }
+  | { kind: "caption"; text: string; durationMs: number; atCue?: string; loc: SourceSpan }
   | { kind: "screenshot"; path?: string; loc: SourceSpan }
   | { kind: "upload"; target: string; files: string[]; loc: SourceSpan }
   | {
@@ -349,7 +389,8 @@ export type Action =
       loc: SourceSpan;
     }
   | { kind: "mockHar"; file: string; loc: SourceSpan }
-  | { kind: "chapter"; name: string; loc: SourceSpan };
+  | { kind: "chapter"; name: string; loc: SourceSpan }
+  | { kind: "cue"; name: string; loc: SourceSpan };
 
 export interface VariantAxis {
   name: string;
@@ -401,6 +442,12 @@ export interface TapeConfig {
   compareMode: CompareMode;
   /** While zoomed, keep following the cursor (spring/smooth camera). */
   followCursor: boolean;
+  /** steps (default, deterministic stills) or continuous (real-time sampling during Wait/Sleep). */
+  capture: CaptureMode;
+  /** Camera preset: fit (fixed viewport) or zoom (auto-zoom, default). */
+  camera: CameraPreset;
+  /** Optional attribution footer text below the viewport. Off when unset. */
+  attribution?: string;
   titleCard?: CardSpec;
   outroCard?: CardSpec;
   audio: AudioTrack[];
@@ -474,6 +521,18 @@ export interface ChapterMark {
   name: string;
 }
 
+export type CueEventName = "pointer-down" | "selector-ready" | "navigation-ready";
+
+export interface CueMark {
+  t: number;
+  name: string;
+  kind: "cue" | "chapter" | "action" | "event";
+  /** For kind "event": which media event this timestamp marks. */
+  event?: CueEventName;
+  /** For kind "event": the selector / URL the event belongs to. */
+  target?: string;
+}
+
 export interface CardMark {
   title: string;
   subtitle?: string;
@@ -504,6 +563,12 @@ export interface RecordingTimeline {
   keys: KeyMark[];
   /** Chapter marks on the virtual clock (title-card offset included). */
   chapters?: ChapterMark[];
+  /** Cue/Chapter/action/event timestamps on the exported clock, for narration alignment. */
+  cues?: CueMark[];
+  /** Camera preset the tape was recorded with (export hooks / manifest). */
+  camera?: CameraPreset;
+  /** Attribution footer text, when Set Attribution was declared. */
+  attribution?: string;
   titleCard?: CardMark;
   outroCard?: CardMark;
   /** Typed-character timestamps, for keystroke SFX. */
@@ -544,6 +609,8 @@ export const DEFAULTS = {
   motion: "smooth" as MotionName,
   compareMode: "split" as CompareMode,
   followCursor: false,
+  capture: "steps" as CaptureMode,
+  camera: "zoom" as CameraPreset,
 };
 
 export const MAX_ACTION_MS = 30_000;

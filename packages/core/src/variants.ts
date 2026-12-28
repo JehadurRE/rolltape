@@ -56,8 +56,9 @@ function finalize(config: TapeConfig, values: Record<string, string>): TapeConfi
     next.colorSchemeExplicit = true;
   }
   if (!next.colorSchemeExplicit) {
-    const derived: ColorSchemeName = effectiveColorScheme(next);
-    next.colorScheme = derived;
+    // Neutral by default: a theme variant styles the frame only and
+    // must not leak into the website's prefers-color-scheme.
+    next.colorScheme = effectiveColorScheme(next);
   }
   return next;
 }

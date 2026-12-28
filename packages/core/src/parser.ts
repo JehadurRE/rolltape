@@ -61,9 +61,9 @@ function parseLine(line: string, lineNo: number, file: string, source: string): 
     case "Goto":
       return parseGoto(line, tokens, loc, file, source);
     case "Click":
-      return { type: "click", target: requireRawTarget(line, tokens, "Click", loc, file, source), loc };
+      return parseClick(line, tokens, loc, file, source);
     case "Hover":
-      return { type: "hover", target: requireRawTarget(line, tokens, "Hover", loc, file, source), loc };
+      return parseHover(line, tokens, loc, file, source);
     case "Mask":
       return { type: "mask", selector: requireRawTarget(line, tokens, "Mask", loc, file, source), loc };
     case "Type":
@@ -101,6 +101,8 @@ function parseLine(line: string, lineNo: number, file: string, source: string): 
       return parseCard("outroCard", "OutroCard", rest, loc, file, source);
     case "Chapter":
       return parseChapter(rest, loc, file, source);
+    case "Cue":
+      return parseCue(rest, loc, file, source);
     case "Audio":
       return parseAudio(rest, loc, file, source);
     case "Compare":
@@ -205,6 +207,109 @@ function requireRawTarget(
   const raw = rawTail(line, tokens);
   if (!raw) fail(`${command} needs a target such as "Save" or #submit.`, file, loc.line, loc.column, source);
   return unquoteWhole(raw);
+}
+
+interface TargetOptions {
+  waitUrl?: string;
+  waitTarget?: string;
+  waitTimeoutMs?: number;
+  exact?: boolean;
+  nth?: number | "last";
+}
+
+/**
+ * Strip trailing `key=value` options from a raw Click/Hover tail.
+ * Options come after the target: Click "Submit" wait-url=<glob>,
+ * `Click "Save" exact=true nth=1`, `Click "#go" wait="#result" timeout=5s`.
+ * Values may be quoted. A quoted target containing `wait=` is untouched
+ * because stripping only matches a complete option at the very end.
+ */
+function extractTargetOptions(
+  raw: string,
+  command: string,
+  allowed: ReadonlySet<string>,
+  loc: { line: number; column: number },
+  file: string,
+  source: string,
+): { target: string; options: TargetOptions } {
+  const options: TargetOptions = {};
+  const seen = new Set<string>();
+  let target = raw.trim();
+  const optionRe = /\s+(wait-url|wait|timeout|exact|nth)=("[^"]*"|'[^']*'|[^\s"']+)$/i;
+  for (;;) {
+    const match = optionRe.exec(target);
+    if (!match) break;
+    const key = match[1]!.toLowerCase();
+    if (!allowed.has(key)) {
+      fail(
+        `${command} does not take ${key}=. Use ${[...allowed].map((name) => `${name}=`).join(", ")}.`,
+        file,
+        loc.line,
+        loc.column,
+        source,
+      );
+    }
+    if (seen.has(key)) fail(`${command} ${key}= is set more than once.`, file, loc.line, loc.column, source);
+    seen.add(key);
+    const value = unquoteWhole(match[2]!);
+    target = target.slice(0, match.index).trimEnd();
+    if (key === "wait-url") {
+      if (!value.trim()) fail("Click wait-url= needs a URL pattern, for example wait-url=\"**/done\".", file, loc.line, loc.column, source);
+      options.waitUrl = value;
+    } else if (key === "wait") {
+      if (!value.trim()) fail('Click wait= needs a selector, for example wait="#result".', file, loc.line, loc.column, source);
+      options.waitTarget = value;
+    } else if (key === "timeout") {
+      options.waitTimeoutMs = parseDuration(value, loc, file, source);
+    } else if (key === "exact") {
+      const lowered = value.toLowerCase();
+      if (lowered !== "true" && lowered !== "false") {
+        fail(`exact= must be true or false. Got '${value}'.`, file, loc.line, loc.column, source);
+      }
+      options.exact = lowered === "true";
+    } else if (key === "nth") {
+      const lowered = value.toLowerCase();
+      if (lowered === "last") options.nth = "last";
+      else if (/^\d+$/.test(lowered)) options.nth = Number(lowered);
+      else fail(`nth= must be a 0-based occurrence or last. Got '${value}'.`, file, loc.line, loc.column, source);
+    }
+  }
+  return { target: unquoteWhole(target), options };
+}
+
+function parseClick(
+  line: string,
+  tokens: Token[],
+  loc: { line: number; column: number },
+  file: string,
+  source: string,
+): Statement {
+  const raw = rawTail(line, tokens);
+  if (!raw) fail('Click needs a target such as "Save" or #submit.', file, loc.line, loc.column, source);
+  const { target, options } = extractTargetOptions(
+    raw,
+    "Click",
+    new Set(["wait-url", "wait", "timeout", "exact", "nth"]),
+    loc,
+    file,
+    source,
+  );
+  if (!target) fail('Click needs a target such as "Save" or #submit.', file, loc.line, loc.column, source);
+  return { type: "click", target, ...options, loc };
+}
+
+function parseHover(
+  line: string,
+  tokens: Token[],
+  loc: { line: number; column: number },
+  file: string,
+  source: string,
+): Statement {
+  const raw = rawTail(line, tokens);
+  if (!raw) fail('Hover needs a target such as "Save" or #submit.', file, loc.line, loc.column, source);
+  const { target, options } = extractTargetOptions(raw, "Hover", new Set(["exact", "nth"]), loc, file, source);
+  if (!target) fail('Hover needs a target such as "Save" or #submit.', file, loc.line, loc.column, source);
+  return { type: "hover", target, ...options, loc };
 }
 
 function parseType(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
@@ -361,15 +466,32 @@ function parseDrag(rest: Token[], loc: { line: number; column: number }, file: s
 function parseCaption(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
   if (rest.length === 0) fail('Caption needs text, for example Caption "Saved" 2s.', file, loc.line, loc.column, source);
   let durationMs = 2000;
-  let body = rest;
-  const last = rest[rest.length - 1]!;
-  if (last.type === "duration" && last.ms !== undefined && rest.length >= 2) {
+  let atCue: string | undefined;
+  const body: Token[] = [];
+  for (const token of rest) {
+    if (token.type !== "string" && token.value.startsWith("@") && token.value.length > 1) {
+      if (atCue !== undefined) fail("Caption cue is set more than once.", file, loc.line, token.column, source);
+      atCue = token.value.slice(1);
+      continue;
+    }
+    if (token.type !== "string" && /^at=/i.test(token.value)) {
+      if (atCue !== undefined) fail("Caption cue is set more than once.", file, loc.line, token.column, source);
+      atCue = token.value.slice("at=".length);
+      if (!atCue.trim()) fail("Caption at= needs a cue name, for example at=ready.", file, loc.line, token.column, source);
+      continue;
+    }
+    body.push(token);
+  }
+  const last = body[body.length - 1];
+  if (last?.type === "duration" && last.ms !== undefined && body.length >= 2) {
     durationMs = last.ms;
-    body = rest.slice(0, -1);
+    body.pop();
   }
   const text = body.map((token) => token.value).join(" ");
   if (!text) fail("Caption needs text.", file, loc.line, loc.column, source);
-  return { type: "caption", text, durationMs, loc };
+  return atCue !== undefined
+    ? { type: "caption", text, durationMs, atCue, loc }
+    : { type: "caption", text, durationMs, loc };
 }
 
 function parseScreenshot(rest: Token[], loc: { line: number; column: number }): Statement {
@@ -521,6 +643,13 @@ function parseChapter(rest: Token[], loc: { line: number; column: number }, file
   return { type: "chapter", name, loc };
 }
 
+function parseCue(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  if (rest.length === 0) fail('Cue needs a name, for example Cue "ready".', file, loc.line, loc.column, source);
+  const name = rest.map((token) => token.value).join(" ");
+  if (!name.trim()) fail("Cue name must not be empty.", file, loc.line, loc.column, source);
+  return { type: "cue", name, loc };
+}
+
 function parseAudio(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
   const first = rest[0];
   if (!first) {
@@ -529,9 +658,16 @@ function parseAudio(rest: Token[], loc: { line: number; column: number }, file: 
   let volume = 0.3;
   let fadeMs = 1000;
   let kind: "music" | "voice" = "music";
+  let atCue: string | undefined;
   const seen = new Set<string>();
   for (const token of rest.slice(1)) {
     const eq = token.value.indexOf("=");
+    if (token.value.startsWith("@") && token.value.length > 1) {
+      if (seen.has("at")) fail("Audio cue is set more than once.", file, loc.line, token.column, source);
+      seen.add("at");
+      atCue = token.value.slice(1);
+      continue;
+    }
     if (token.value === "voice" || token.value === "music") {
       if (seen.has("kind")) fail("Audio kind is set more than once.", file, loc.line, token.column, source);
       seen.add("kind");
@@ -540,7 +676,7 @@ function parseAudio(rest: Token[], loc: { line: number; column: number }, file: 
     }
     if (eq <= 0) {
       fail(
-        `unexpected Audio argument '${token.value}'. Use volume=0.3, fade=1s, or kind=voice.`,
+        `unexpected Audio argument '${token.value}'. Use volume=0.3, fade=1s, kind=voice, or at=<cue>.`,
         file,
         loc.line,
         token.column,
@@ -557,16 +693,21 @@ function parseAudio(rest: Token[], loc: { line: number; column: number }, file: 
       volume = parsed;
     } else if (key === "fade") {
       fadeMs = parseDuration(value, { line: loc.line, column: token.column }, file, source);
+    } else if (key === "at") {
+      if (!value.trim()) fail("Audio at= needs a cue name, for example at=ready.", file, loc.line, token.column, source);
+      atCue = value;
     } else if (key === "kind") {
       if (value !== "music" && value !== "voice") {
         fail(`Audio kind must be music or voice. Got '${value}'.`, file, loc.line, token.column, source);
       }
       kind = value;
     } else {
-      fail(`unknown Audio option '${key}'. Use volume=, fade=, or kind=.`, file, loc.line, token.column, source);
+      fail(`unknown Audio option '${key}'. Use volume=, fade=, kind=, or at=.`, file, loc.line, token.column, source);
     }
   }
-  return { type: "audio", file: first.value, volume, fadeMs, kind, loc };
+  return atCue !== undefined
+    ? { type: "audio", file: first.value, volume, fadeMs, kind, atCue, loc }
+    : { type: "audio", file: first.value, volume, fadeMs, kind, loc };
 }
 
 function parseCompare(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {

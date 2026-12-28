@@ -1,6 +1,7 @@
 import type {
   AspectName,
   AspectPreset,
+  CameraPreset,
   CaptionStyleName,
   ColorSchemeName,
   CompareMode,
@@ -41,6 +42,10 @@ export interface CompositeStyle {
   motion: MotionName;
   compareMode: CompareMode;
   followCursor: boolean;
+  /** Camera preset: fit (fixed viewport) or zoom (auto-zoom). */
+  camera: CameraPreset;
+  /** Optional attribution footer text below the viewport. Off when unset. */
+  attribution?: string;
   /** Before-state image for Compare, already resolved/recorded by the CLI. */
   compareImage?: string;
 }
@@ -63,7 +68,9 @@ export function styleFromConfig(
     captionStyle: config.captionStyle,
     watermark: config.watermark,
     theme,
-    colorScheme: config.colorScheme ?? theme,
+    // Frame/backdrop scheme only; the website scheme is the recorder's
+    // effectiveColorScheme and never leaks from Set Theme.
+    colorScheme: theme,
     aspect: config.aspect,
     aspects: [...config.aspects],
     tapeFile: config.file,
@@ -71,6 +78,8 @@ export function styleFromConfig(
     motion: config.motion ?? "smooth",
     compareMode: config.compareMode ?? "split",
     followCursor: config.followCursor ?? false,
+    camera: config.camera ?? "zoom",
+    ...(config.attribution !== undefined ? { attribution: config.attribution } : {}),
   };
   if (config.font) {
     style.font = isFontFile(config.font)
@@ -126,8 +135,18 @@ export function isDeviceFrame(frame: WindowFrameName): boolean {
   return frame === "iphone" || frame === "android" || frame === "tablet";
 }
 
+/** Footer safe-area height (CSS px) reserved below the viewport when attribution is on. */
+export const ATTRIBUTION_FOOTER_HEIGHT = 56;
+
+export function attributionFooterHeight(style: Pick<CompositeStyle, "attribution">): number {
+  return style.attribution ? ATTRIBUTION_FOOTER_HEIGHT : 0;
+}
+
 export function outputSize(
-  style: Pick<CompositeStyle, "pageWidth" | "pageHeight" | "padding" | "windowFrame"> & { scale?: number },
+  style: Pick<CompositeStyle, "pageWidth" | "pageHeight" | "padding" | "windowFrame"> & {
+    scale?: number;
+    attribution?: string;
+  },
 ): {
   width: number;
   height: number;
@@ -135,7 +154,8 @@ export function outputSize(
   const scale = style.scale ?? 1;
   const insets = frameInsets(style.windowFrame);
   let width = (style.pageWidth + style.padding * 2 + insets.left + insets.right) * scale;
-  let height = (style.pageHeight + style.padding * 2 + insets.top + insets.bottom) * scale;
+  let height =
+    (style.pageHeight + style.padding * 2 + insets.top + insets.bottom + attributionFooterHeight(style)) * scale;
   if (width % 2 === 1) width += 1;
   if (height % 2 === 1) height += 1;
   return { width, height };
@@ -155,6 +175,7 @@ export const ASPECT_SIZES: Record<AspectPreset, { width: number; height: number 
 export function canvasSize(
   style: Pick<CompositeStyle, "pageWidth" | "pageHeight" | "padding" | "windowFrame" | "aspect"> & {
     scale?: number;
+    attribution?: string;
   },
 ): { width: number; height: number } {
   if (style.aspect !== "native") return { ...ASPECT_SIZES[style.aspect] };

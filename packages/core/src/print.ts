@@ -10,8 +10,14 @@ export function printStatement(statement: Statement): string {
       return `Set ${statement.key} ${statement.value}`;
     case "goto":
       return `Goto ${statement.url}`;
-    case "click":
-      return `Click ${quoteTape(statement.target)}`;
+    case "click": {
+      const exact = statement.exact !== undefined ? ` exact=${statement.exact}` : "";
+      const nth = statement.nth !== undefined ? ` nth=${statement.nth}` : "";
+      const waitUrl = statement.waitUrl !== undefined ? ` wait-url=${quoteTape(statement.waitUrl)}` : "";
+      const wait = statement.waitTarget !== undefined ? ` wait=${quoteTape(statement.waitTarget)}` : "";
+      const timeout = statement.waitTimeoutMs !== undefined ? ` timeout=${formatDuration(statement.waitTimeoutMs)}` : "";
+      return `Click ${quoteTape(statement.target)}${exact}${nth}${waitUrl}${wait}${timeout}`;
+    }
     case "type": {
       const delay = statement.delayMs !== undefined ? ` ${formatDuration(statement.delayMs)}` : "";
       if (statement.target) return `Type ${quoteTape(statement.target)} ${quoteTape(statement.text)}${delay}`;
@@ -19,8 +25,11 @@ export function printStatement(statement: Statement): string {
     }
     case "key":
       return `Key ${statement.key}`;
-    case "hover":
-      return `Hover ${quoteTape(statement.target)}`;
+    case "hover": {
+      const exact = statement.exact !== undefined ? ` exact=${statement.exact}` : "";
+      const nth = statement.nth !== undefined ? ` nth=${statement.nth}` : "";
+      return `Hover ${quoteTape(statement.target)}${exact}${nth}`;
+    }
     case "scroll": {
       const target = statement.target ? `${quoteTape(statement.target)} ` : "";
       return `Scroll ${target}${statement.direction} ${statement.amount}`;
@@ -44,8 +53,10 @@ export function printStatement(statement: Statement): string {
       return `Highlight ${quoteTape(statement.target)} ${formatDuration(statement.durationMs)}`;
     case "drag":
       return `Drag ${quoteTape(statement.from)} ${quoteTape(statement.to)} ${formatDuration(statement.durationMs)}`;
-    case "caption":
-      return `Caption ${quoteTape(statement.text)} ${formatDuration(statement.durationMs)}`;
+    case "caption": {
+      const at = statement.atCue ? ` at=${statement.atCue}` : "";
+      return `Caption ${quoteTape(statement.text)} ${formatDuration(statement.durationMs)}${at}`;
+    }
     case "mask":
       return `Mask ${quoteTape(statement.selector)}`;
     case "screenshot":
@@ -74,9 +85,12 @@ export function printStatement(statement: Statement): string {
     }
     case "chapter":
       return `Chapter ${quoteTape(statement.name)}`;
+    case "cue":
+      return `Cue ${quoteTape(statement.name)}`;
     case "audio": {
       const kind = statement.kind === "voice" ? " kind=voice" : "";
-      return `Audio ${quoteTape(statement.file)} volume=${statement.volume} fade=${formatDuration(statement.fadeMs)}${kind}`;
+      const at = statement.atCue ? ` at=${statement.atCue}` : "";
+      return `Audio ${quoteTape(statement.file)} volume=${statement.volume} fade=${formatDuration(statement.fadeMs)}${kind}${at}`;
     }
     case "compare":
       return `Compare ${quoteTape(statement.file)}`;

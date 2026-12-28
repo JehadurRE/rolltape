@@ -7,7 +7,7 @@ import { Command, CommanderError } from "commander";
 import pc from "picocolors";
 import { expandVariants, formatTapeError, formatTapeIssues, parseBytes, parseTape, TapeError, TapeValidationError, validateTape } from "@rolltape/core";
 import { assertTapeFiles, recordToTape } from "@rolltape/recorder";
-import { formatByteSize, renderTape } from "./render.js";
+import { colorSchemeLog, formatByteSize, renderTape } from "./render.js";
 import { watchTape } from "./watch.js";
 import { TEMPLATE_FIXTURES, TEMPLATE_NAMES, TEMPLATES, isTemplateName } from "./template.js";
 
@@ -30,7 +30,7 @@ export function buildProgram(): Command {
   program
     .name("rolltape")
     .description("VHS for web apps. Write a short .tape, get a polished product demo.")
-    .version("0.6.2")
+    .version("0.7.0")
     .showHelpAfterError()
     .exitOverride();
 
@@ -129,6 +129,7 @@ export function buildProgram(): Command {
     .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font/Audio/Compare paths outside the tape directory (trusted local use)")
     .option("--variant <pair...>", "render one matrix cell, for example theme=dark")
     .option("--verbose", "print capture and composite progress")
+    .option("--cues <file>", "write exported Cue/Chapter/action/event timestamps (ms) as JSON for narration alignment")
     .option("--watch", "re-render whenever the tape changes, and serve a preview of the latest output")
     .option("--watch-port <port>", "preview port for --watch (0 picks a free port)", "4317")
     .action(async (file: string, opts: {
@@ -142,6 +143,7 @@ export function buildProgram(): Command {
       verbose?: boolean;
       watch?: boolean;
       watchPort?: string;
+      cues?: string;
     }) => {
       console.log(`${pc.cyan("rolltape")}  ${file}`);
       let maxSize: number | undefined;
@@ -163,14 +165,22 @@ export function buildProgram(): Command {
           allowOutsidePaths: opts.allowOutsidePaths,
           variant: opts.variant,
           verbose: opts.verbose,
+          cuesFile: opts.cues,
           log: (message) => {
-            if (opts.verbose) console.log(`${pc.dim("·")} ${message}`);
+            // The effective browser color scheme is always logged, so a
+            // neutral page under a dark frame is never a surprise.
+            if (opts.verbose || message.startsWith("color scheme:")) {
+              console.log(`${pc.dim("·")} ${message}`);
+            }
           },
         });
       const report = (summary: Awaited<ReturnType<typeof renderTape>>) => {
         for (const output of summary.outputs) {
           const budget = output.withinBudget === false ? pc.yellow(" over MaxGifSize") : "";
           console.log(`${pc.green("wrote")}  ${output.file}  ${pc.dim(formatByteSize(output.bytes))}${budget}`);
+        }
+        for (const cueFile of summary.cueFiles ?? []) {
+          console.log(`${pc.green("wrote")}  ${cueFile}  ${pc.dim("cue timestamps")}`);
         }
         if (summary.fromCache.some(Boolean)) {
           console.log(pc.dim("    raw capture reused from .rolltape/cache"));
@@ -218,7 +228,7 @@ export async function checkFile(
   await assertTapeFiles(config, { allowOutsidePaths: options.allowOutsidePaths });
   const variants = expandVariants(config);
   const outputs = config.outputs.map((output) => `${output.file} (${output.format})`).join(", ");
-  return `${doc.statements.length} statements · ${config.width}×${config.height} @${config.scale}x · ${config.fps} fps · ${variants.length} variant${variants.length === 1 ? "" : "s"} · ${outputs}`;
+  return `${doc.statements.length} statements · ${config.width}×${config.height} @${config.scale}x · ${config.fps} fps · ${variants.length} variant${variants.length === 1 ? "" : "s"} · ${colorSchemeLog(config)} · camera ${config.camera ?? "zoom"}${config.attribution ? ` · attribution "${config.attribution}"` : ""} · ${outputs}`;
 }
 
 function printError(error: unknown): void {

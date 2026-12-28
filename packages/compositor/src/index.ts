@@ -5,11 +5,13 @@ export type { CursorPoint, Ripple } from "./cursor.js";
 export { EASE_IN_OUT, EASE_OUT, clamp, cubicBezier, lerp } from "./easing.js";
 export { parseLinearGradient } from "./gradient.js";
 export type { ColorStop, LinearGradient } from "./gradient.js";
-export { activeCard, activeHighlight, captionOpacity, compareFraction, compositeRecording, drawFrame, ensureFonts, formatCombo, highlightAlpha } from "./render.js";
-export type { ActiveCard, AspectComposite, CompositeResult, HotspotMark } from "./render.js";
+export { activeCard, activeHighlight, attributionBandHeight, attributionLayout, captionOpacity, compareFraction, compositeRecording, drawFrame, ensureFonts, formatCombo, highlightAlpha } from "./render.js";
+export type { ActiveCard, AspectComposite, AttributionLayout, CompositeResult, HotspotMark } from "./render.js";
 export type { CustomFont } from "./fonts.js";
 export {
   ASPECT_SIZES,
+  ATTRIBUTION_FOOTER_HEIGHT,
+  attributionFooterHeight,
   DARK_BACKGROUND,
   LIGHT_BACKGROUND,
   SOCIAL_SIZE,

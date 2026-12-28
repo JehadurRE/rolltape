@@ -7,7 +7,7 @@ import { cursorAt, cursorPressed, dragPressed, ripplesAt } from "./cursor.js";
 import { clamp } from "./easing.js";
 import { ensureFonts } from "./fonts.js";
 import { parseLinearGradient } from "./gradient.js";
-import { ASPECT_SIZES, SOCIAL_SIZE, backgroundOf, chromeHeight, frameInsets, isDeviceFrame, outputSize, type CompositeStyle, type FrameInsets } from "./style.js";
+import { ASPECT_SIZES, ATTRIBUTION_FOOTER_HEIGHT, SOCIAL_SIZE, backgroundOf, chromeHeight, frameInsets, isDeviceFrame, outputSize, type CompositeStyle, type FrameInsets } from "./style.js";
 
 export { ensureFonts };
 
@@ -187,7 +187,7 @@ async function renderSequence(options: {
   await mkdir(options.outDir, { recursive: true });
   const canvas = createCanvas(size.width, size.height);
   const ctx = canvas.getContext("2d");
-  const spans = buildZoomSpans(options.timeline, options.style.autoZoom, options.style.zoomScale);
+  const spans = buildZoomSpans(options.timeline, options.style.autoZoom, options.style.zoomScale, options.style.camera ?? "zoom");
 
   for (let index = 0; index < frameCount; index++) {
     const t = Math.min(duration, (index / fps) * 1000);
@@ -303,7 +303,8 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
   const card = activeCard(timeline, t);
   if (card) {
     drawCard(ctx, logical.width, logical.height, card, family, style.theme === "dark");
-    if (style.watermark) drawWatermark(ctx, logical, family, style.theme === "dark");
+    drawAttribution(ctx, style, logical, family, mode);
+    if (style.watermark) drawWatermark(ctx, logical, family, style.theme === "dark", attributionBandHeight(style, mode));
     ctx.restore();
     return;
   }
@@ -420,7 +421,8 @@ export function drawFrame(ctx: DrawCtx, input: DrawInput): void {
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  if (style.watermark) drawWatermark(ctx, logical, family, dark);
+  drawAttribution(ctx, style, logical, family, mode);
+  if (style.watermark) drawWatermark(ctx, logical, family, dark, attributionBandHeight(style, mode));
   if (device) drawDeviceButtons(ctx, layout, style);
   ctx.restore();
 }
@@ -543,13 +545,15 @@ function layoutWindow(
       screenRadius: Math.max(8, frameRadius(style.windowFrame) - insetsCss.left),
     };
   }
+  const footerBand = attributionBandHeight(style, mode);
+  const availableH = canvasH - footerBand;
   if (mode === "social" && !isDeviceFrame(style.windowFrame)) {
     const pad = 40;
     const chrome = style.windowFrame === "none" ? 0 : style.windowFrame === "browser" ? 44 : 34;
     const contentW = canvasW - pad * 2;
     const contentH = contentW * (style.pageHeight / style.pageWidth);
     const h = contentH + chrome;
-    const y = clamp((canvasH - h) * 0.28, pad, canvasH - h - pad);
+    const y = clamp((availableH - h) * 0.28, pad, availableH - h - pad);
     return {
       x: pad,
       y,
@@ -573,7 +577,7 @@ function layoutWindow(
   const margin = mode === "social" ? 40 : Math.round(Math.min(canvasW, canvasH) * 0.055);
   const totalW = style.pageWidth + insetsCss.left + insetsCss.right;
   const totalH = style.pageHeight + insetsCss.top + insetsCss.bottom;
-  const fit = Math.min((canvasW - margin * 2) / totalW, (canvasH - margin * 2) / totalH);
+  const fit = Math.min((canvasW - margin * 2) / totalW, (availableH - margin * 2) / totalH);
   const contentW = style.pageWidth * fit;
   const contentH = style.pageHeight * fit;
   const insets: FrameInsets = {
@@ -587,8 +591,8 @@ function layoutWindow(
   const x = (canvasW - w) / 2;
   const y =
     mode === "9:16" || mode === "social"
-      ? clamp((canvasH - h) * clamp(0.28 + (focusY - 0.5) * 0.24, 0.14, 0.44), margin, canvasH - h - margin)
-      : (canvasH - h) / 2;
+      ? clamp((availableH - h) * clamp(0.28 + (focusY - 0.5) * 0.24, 0.14, 0.44), margin, availableH - h - margin)
+      : (availableH - h) / 2;
   const radius = isDeviceFrame(style.windowFrame) ? frameRadius(style.windowFrame, fit) : Math.max(10, 18 * fit);
   return {
     x,
@@ -789,12 +793,86 @@ function drawWatermark(
   logical: { width: number; height: number },
   family: string,
   dark: boolean,
+  bottomOffset = 0,
 ): void {
   ctx.font = `500 13px ${family}`;
   ctx.fillStyle = dark ? "rgba(255,255,255,0.55)" : "rgba(15,23,42,0.45)";
   ctx.textAlign = "right";
   ctx.textBaseline = "bottom";
-  ctx.fillText("made with rolltape", logical.width - 18, logical.height - 14);
+  ctx.fillText("made with rolltape", logical.width - 18, logical.height - bottomOffset - 14);
+}
+
+export interface AttributionLayout {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fontSize: number;
+  textColor: string;
+  pillColor: string;
+}
+
+/** Footer safe-area height for a canvas mode (0 when attribution is off). */
+export function attributionBandHeight(
+  style: Pick<CompositeStyle, "attribution">,
+  mode: FrameMode,
+): number {
+  if (!style.attribution) return 0;
+  if (mode === "native") return ATTRIBUTION_FOOTER_HEIGHT;
+  if (mode === "9:16" || mode === "social") return 88;
+  return 68;
+}
+
+/**
+ * Attribution footer geometry: a dedicated safe-area band below the
+ * viewport/window on every canvas (native grows taller; fixed aspect
+ * canvases reserve the band so the window never underlaps it), with a
+ * contrast pill that stays readable on light and dark backdrops.
+ */
+export function attributionLayout(
+  style: Pick<CompositeStyle, "attribution" | "theme">,
+  logical: { width: number; height: number },
+  mode: FrameMode,
+): AttributionLayout | null {
+  if (!style.attribution) return null;
+  const band = attributionBandHeight(style, mode);
+  const dark = style.theme === "dark";
+  return {
+    x: 0,
+    y: logical.height - band,
+    w: logical.width,
+    h: band,
+    fontSize: mode === "native" ? 17 : mode === "9:16" ? 26 : mode === "social" ? 20 : 22,
+    textColor: dark ? "#f8fafc" : "#0f172a",
+    pillColor: dark ? "rgba(9,10,16,0.72)" : "rgba(255,255,255,0.85)",
+  };
+}
+
+function drawAttribution(
+  ctx: DrawCtx,
+  style: CompositeStyle,
+  logical: { width: number; height: number },
+  family: string,
+  mode: FrameMode,
+): void {
+  const layout = attributionLayout(style, logical, mode);
+  if (!layout || !style.attribution) return;
+  ctx.save();
+  ctx.font = `600 ${layout.fontSize}px ${family}`;
+  const label = ellipsize(ctx, style.attribution, layout.w - 96);
+  const textWidth = ctx.measureText(label).width;
+  const pillW = Math.min(layout.w - 32, textWidth + 40);
+  const pillH = layout.fontSize + 20;
+  const pillX = layout.x + (layout.w - pillW) / 2;
+  const pillY = layout.y + (layout.h - pillH) / 2;
+  roundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+  ctx.fillStyle = layout.pillColor;
+  ctx.fill();
+  ctx.fillStyle = layout.textColor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, layout.x + layout.w / 2, pillY + pillH / 2 + 0.5);
+  ctx.restore();
 }
 
 export interface ActiveCard {
