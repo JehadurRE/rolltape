@@ -5,10 +5,10 @@ import path from "node:path";
 import type { BBox, TapeConfig, TapePathOptions } from "@rolltape/core";
 import { TapeError, effectiveColorScheme, resolveTapeFilePath } from "@rolltape/core";
 
-// Version 3: measured boxes are stored in captured-frame coordinates
-// (visual-viewport scaled on mobile pages without a viewport meta), not
-// layout-viewport coordinates, so version 2 captures must re-record.
-export const CACHE_VERSION = 3;
+// Version 4: continuous-capture intermediate frames + real wait
+// durations, and the neutral (no-preference) default color scheme.
+// Older captures must re-record once.
+export const CACHE_VERSION = 4;
 
 export interface CaptureManifest {
   version: number;
@@ -20,6 +20,9 @@ export interface CaptureManifest {
   url: string;
   boxes: Record<string, BBox>;
   states: string[];
+  continuous?: {
+    waits: Record<number, { durationMs: number; frames: { offsetMs: number; file: string }[] }>;
+  };
 }
 
 export function captureFingerprint(config: TapeConfig, options: TapePathOptions = {}): unknown {
@@ -36,6 +39,7 @@ export function captureFingerprint(config: TapeConfig, options: TapePathOptions 
     // Sound, and Motion are composite/encode-only: changing them reuses
     // the capture (audio still busts the encoded-output cache in the CLI).
     device: config.device ?? null,
+    capture: config.capture ?? "steps",
     actions: config.actions.flatMap((action): unknown[] => {
       switch (action.kind) {
         case "goto":
@@ -128,9 +132,28 @@ export async function readCapture(cacheDir: string, hash: string): Promise<Captu
     for (const state of manifest.states) {
       await access(path.resolve(dir, state));
     }
+    const continuous = manifest.continuous
+      ? {
+          waits: Object.fromEntries(
+            Object.entries(manifest.continuous.waits).map(([index, wait]) => [
+              index,
+              {
+                durationMs: wait.durationMs,
+                frames: wait.frames.map((frame) => ({ offsetMs: frame.offsetMs, file: path.resolve(dir, frame.file) })),
+              },
+            ]),
+          ),
+        }
+      : undefined;
+    if (continuous) {
+      for (const wait of Object.values(continuous.waits)) {
+        for (const frame of wait.frames) await access(frame.file);
+      }
+    }
     return {
       ...manifest,
       states: manifest.states.map((state) => path.resolve(dir, state)),
+      ...(continuous ? { continuous } : {}),
     };
   } catch {
     return null;
@@ -143,6 +166,24 @@ export async function writeCapture(cacheDir: string, manifest: CaptureManifest):
   const relative: CaptureManifest = {
     ...manifest,
     states: manifest.states.map((state) => path.relative(dir, state)),
+    ...(manifest.continuous
+      ? {
+          continuous: {
+            waits: Object.fromEntries(
+              Object.entries(manifest.continuous.waits).map(([index, wait]) => [
+                index,
+                {
+                  durationMs: wait.durationMs,
+                  frames: wait.frames.map((frame) => ({
+                    offsetMs: frame.offsetMs,
+                    file: path.relative(dir, frame.file),
+                  })),
+                },
+              ]),
+            ),
+          },
+        }
+      : {}),
   };
   await writeFile(path.join(dir, "manifest.json"), `${JSON.stringify(relative, null, 2)}\n`);
   return dir;

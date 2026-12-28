@@ -16,7 +16,7 @@ import {
 import { launchBrowser, playwrightLocale } from "./browser.js";
 import { CACHE_VERSION, clearCapture, readCapture, recordingCacheKey, resolveTapePath, writeCapture } from "./cache.js";
 import { applyMasks } from "./mask.js";
-import { MissingBoxError, expectedStateCount, simulateTimeline } from "./simulate.js";
+import { MissingBoxError, expectedStateCount, simulateTimeline, type ContinuousCapture } from "./simulate.js";
 
 export interface RecordResult {
   timeline: RecordingTimeline;
@@ -48,6 +48,7 @@ export async function recordTape(options: {
           states: cached.states,
           title: cached.title,
           url: cached.url,
+          continuous: cached.continuous,
         });
         log(`cache hit ${hash}`);
         return { timeline, fromCache: true, hash };
@@ -81,6 +82,7 @@ export async function recordTape(options: {
       url: captured.url,
       boxes: captured.boxes,
       states: captured.states,
+      ...(captured.continuous ? { continuous: captured.continuous } : {}),
     });
     const timeline = simulateTimeline({
       config: options.config,
@@ -88,6 +90,7 @@ export async function recordTape(options: {
       states: captured.states,
       title: captured.title,
       url: captured.url,
+      continuous: captured.continuous,
     });
     return { timeline, fromCache: false, hash };
   } catch (error) {
@@ -101,7 +104,7 @@ async function capture(
   statesDir: string,
   log: (message: string) => void,
   allowOutsidePaths?: boolean,
-): Promise<{ states: string[]; boxes: Record<string, BBox>; title: string; url: string }> {
+): Promise<{ states: string[]; boxes: Record<string, BBox>; title: string; url: string; continuous?: ContinuousCapture }> {
   const browser = await launchBrowser(true);
   const states: string[] = [];
   const boxes: Record<string, BBox> = {};
@@ -110,7 +113,7 @@ async function capture(
   try {
     const scheme = config.colorScheme ?? effectiveColorScheme(config);
     const context = await browser.newContext(deviceContextOptions(config, scheme));
-    await context.addInitScript(() => {
+    if ((config.capture ?? "steps") !== "continuous") await context.addInitScript(() => {
       const install = () => {
         if (document.getElementById("rolltape-deterministic")) return;
         const style = document.createElement("style");
@@ -133,11 +136,51 @@ async function capture(
     });
     const page = await context.newPage();
 
+    const continuousMode = (config.capture ?? "steps") === "continuous";
+    const continuous: ContinuousCapture = { waits: {} };
+    let continuousCount = 0;
+    const shootTo = async (file: string) => {
+      await withNavigationRetry(page, async () => {
+        // A click may have started a full-page redirect: let the new
+        // document arrive (bounded) before evaluating/screenshotting.
+        await page.waitForLoadState("domcontentloaded", { timeout: 2_000 }).catch(() => undefined);
+        await applyMasks(page, config.masks);
+        await page.screenshot({
+          path: file,
+          type: "png",
+          animations: continuousMode ? "allow" : "disabled",
+          timeout: 10_000,
+        });
+      });
+    };
     const shoot = async () => {
-      await applyMasks(page, config.masks);
       const file = path.join(statesDir, `${String(states.length).padStart(4, "0")}.png`);
-      await page.screenshot({ path: file, type: "png", animations: "disabled" });
+      await shootTo(file);
       states.push(file);
+    };
+    // Continuous capture: sample real frames while a Wait/Sleep runs so
+    // intermediate transitions and browser pacing survive the export.
+    const sampleDuring = async (actionIndex: number, run: () => Promise<void>): Promise<void> => {
+      const started = Date.now();
+      const frames: { offsetMs: number; file: string }[] = [];
+      let done = false;
+      const task = run().finally(() => {
+        done = true;
+      });
+      while (!done) {
+        await Promise.race([task, page.waitForTimeout(200).catch(() => undefined)]);
+        if (done) break;
+        const file = path.join(statesDir, `cont-${String(continuousCount++).padStart(4, "0")}.png`);
+        try {
+          await shootTo(file);
+          frames.push({ offsetMs: Date.now() - started, file });
+        } catch {
+          // A frame lost to a navigation race is not fatal in
+          // continuous mode; the final state still captures cleanly.
+        }
+      }
+      await task;
+      continuous.waits[actionIndex] = { durationMs: Math.max(1, Date.now() - started), frames };
     };
 
     const measure = async (
@@ -171,16 +214,20 @@ async function capture(
       return measured;
     };
 
+    let actionIndex = -1;
     for (const action of config.actions) {
+      actionIndex += 1;
       switch (action.kind) {
         case "goto":
           log(`goto ${action.url}`);
           await page.goto(action.url, { waitUntil: "load", timeout: 45_000 });
           url = page.url();
-          title = await page.title();
-          await page.evaluate((locale) => {
-            document.documentElement.lang = locale;
-          }, config.locale);
+          title = await withNavigationRetry(page, () => page.title());
+          await withNavigationRetry(page, () =>
+            page.evaluate((locale) => {
+              document.documentElement.lang = locale;
+            }, config.locale),
+          ).catch(() => undefined);
           await shoot();
           break;
         case "click": {
@@ -229,13 +276,24 @@ async function capture(
           break;
         }
         case "wait": {
-          if (!action.target && !action.text) break;
+          if (!action.target && !action.text) {
+            if (continuousMode && action.timeoutMs > 0) {
+              await sampleDuring(actionIndex, () => page.waitForTimeout(action.timeoutMs));
+            }
+            break;
+          }
           log(`wait ${action.text ?? action.target}`);
           const locator = action.text
             ? page.getByText(action.text, { exact: false }).first()
             : resolveLocator(page, action.target!);
           try {
-            await locator.waitFor({ state: "visible", timeout: action.timeoutMs });
+            if (continuousMode) {
+              await sampleDuring(actionIndex, () =>
+                locator.waitFor({ state: "visible", timeout: action.timeoutMs }),
+              );
+            } else {
+              await locator.waitFor({ state: "visible", timeout: action.timeoutMs });
+            }
           } catch {
             await missing(page, config, action.text ?? action.target ?? "element", action.loc);
           }
@@ -313,18 +371,56 @@ async function capture(
           );
           break;
         case "sleep":
+          if (continuousMode && action.ms > 0) {
+            await sampleDuring(actionIndex, () => page.waitForTimeout(action.ms));
+          }
+          break;
         case "caption":
         case "chapter":
-          // Chapters are timeline marks; they capture no state.
+        case "cue":
+          // Chapters/cues are timeline marks; they capture no state.
           break;
         default:
           break;
       }
     }
-    return { states, boxes, title, url };
+    return { states, boxes, title, url, ...(continuousMode ? { continuous } : {}) };
   } finally {
     await browser.close().catch(() => undefined);
   }
+}
+
+/** True for Playwright errors caused by a navigation destroying the execution context. */
+export function isNavigationError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /execution context was destroyed|most likely because of a navigation|frame was detached|navigation.*interrupted|page\.screenshot: Timeout/i.test(
+    message,
+  );
+}
+
+/**
+ * Run a page operation that can race a click-triggered full-page
+ * redirect (form submit -> redirect): on a navigation-destroyed
+ * context, wait bounded for the new document to load/settle and
+ * retry cleanly instead of aborting the capture.
+ */
+export async function withNavigationRetry<T>(
+  page: Pick<Page, "waitForLoadState" | "waitForTimeout">,
+  run: () => Promise<T>,
+  attempts = 3,
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      lastError = error;
+      if (!isNavigationError(error) || attempt === attempts - 1) throw error;
+      await page.waitForLoadState("load", { timeout: 5_000 }).catch(() => undefined);
+      await page.waitForTimeout(50).catch(() => undefined);
+    }
+  }
+  throw lastError;
 }
 
 /**
@@ -463,7 +559,7 @@ export function deviceContextOptions(
 ): {
   viewport: { width: number; height: number };
   deviceScaleFactor: number;
-  colorScheme: "light" | "dark";
+  colorScheme: "light" | "dark" | "no-preference";
   locale: string;
   reducedMotion: "reduce";
   userAgent?: string;
@@ -473,7 +569,9 @@ export function deviceContextOptions(
   const options: ReturnType<typeof deviceContextOptions> = {
     viewport: { width: config.width, height: config.height },
     deviceScaleFactor: config.scale,
-    colorScheme: scheme === "dark" ? "dark" : "light",
+    // Neutral unless Set ColorScheme says otherwise: Set Theme must
+    // never leak into the website's prefers-color-scheme.
+    colorScheme: scheme === "dark" || scheme === "light" ? scheme : "no-preference",
     locale: playwrightLocale(config.locale),
     reducedMotion: "reduce",
   };

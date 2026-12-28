@@ -4,6 +4,7 @@ import path from "node:path";
 import { compositeRecording, styleFromConfig } from "@rolltape/compositor";
 import {
   TapeError,
+  buildCueManifest,
   expandVariants,
   filterVariants,
   insertSuffix,
@@ -31,6 +32,8 @@ export interface RenderOptions {
   /** Trusted local opt-in (`--allow-outside-paths`): tape file paths may leave the tape directory. */
   allowOutsidePaths?: boolean;
   variant?: string[];
+  /** Write exported cue/chapter/action timestamps as JSON to this file. */
+  cuesFile?: string;
   verbose?: boolean;
   cacheDir?: string;
   log?: (message: string) => void;
@@ -50,6 +53,7 @@ export interface RenderedFile {
 }
 
 export interface RenderSummary {
+  cueFiles?: string[];
   outputs: RenderedFile[];
   fromCache: boolean[];
   /** Encoded outputs reused without re-compositing visual frames. */
@@ -128,6 +132,7 @@ async function renderResolved(
   options: RenderOptions & { cacheDir: string },
 ): Promise<RenderSummary> {
   const outputs: RenderedFile[] = [];
+  const cueFiles: string[] = [];
   const fromCache: boolean[] = [];
   const encodedFromCache: boolean[] = [];
   const variants: string[] = [];
@@ -143,6 +148,14 @@ async function renderResolved(
       log: options.log,
     });
     fromCache.push(recorded.fromCache);
+    if (options.cuesFile) {
+      const cuePath = path.resolve(
+        resolved.length > 1 ? insertSuffix(options.cuesFile, item.id) : options.cuesFile,
+      );
+      await mkdir(path.dirname(cuePath), { recursive: true });
+      await writeFile(cuePath, `${JSON.stringify(buildCueManifest(recorded.timeline), null, 2)}\n`);
+      cueFiles.push(cuePath);
+    }
 
     const audio = resolveAudio(item.config, recorded.timeline, options.allowOutsidePaths);
     const compareFile = item.config.compare
@@ -315,15 +328,28 @@ async function renderResolved(
       await rm(work, { recursive: true, force: true });
     }
   }
-  return { outputs, fromCache, encodedFromCache, variants };
+  return { outputs, fromCache, encodedFromCache, variants, ...(cueFiles.length ? { cueFiles } : {}) };
 }
 
 /** Audio tracks resolved/confined, plus SFX events when Set Sound is on. */
 function resolveAudio(
   config: TapeConfig,
-  timeline: { clicks: { t: number }[]; typed?: { t: number }[]; keys: { t: number }[] },
+  timeline: {
+    clicks: { t: number }[];
+    typed?: { t: number }[];
+    keys: { t: number }[];
+    cues?: { t: number; name: string; kind: string }[];
+    chapters?: { t: number; name: string }[];
+  },
   allowOutsidePaths?: boolean,
 ): AudioRequest | undefined {
+  const cueTime = (name: string): number => {
+    const mark =
+      timeline.cues?.find((cue) => cue.kind !== "action" && cue.name === name) ??
+      timeline.chapters?.find((chapter) => chapter.name === name);
+    if (!mark) throw new Error(`Audio at=${name} has no matching Cue or Chapter in the recording.`);
+    return mark.t;
+  };
   const tracks = (config.audio ?? []).map((track) => ({
     file: resolveTapeFilePath(config.file, track.file, {
       allowOutsidePaths,
@@ -333,6 +359,7 @@ function resolveAudio(
     volume: track.volume,
     fadeMs: track.fadeMs,
     kind: track.kind,
+    ...(track.atCue !== undefined ? { startMs: cueTime(track.atCue) } : {}),
   }));
   const sfx: SfxEvent[] = config.sound
     ? [
@@ -409,7 +436,7 @@ async function encodedCacheKey(
     // Bump when compositor/encoder output changes, so an upgraded
     // rolltape never serves stale encoded outputs from .rolltape.
     // v4: HTML player stage/caption layout and mobile hotspot mapping.
-    v: 4,
+    v: 5,
     captureHash,
     config: rest,
     formats: config.outputs.map((output) => output.format),

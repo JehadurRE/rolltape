@@ -18,4 +18,4 @@ rolltape demo.tape --serve "npm run dev"
 
 Deeper examples with runnable fixture servers live in
 [`showcase/`](showcase/), [`device/`](device/), [`formats/`](formats/),
-[`upload/`](upload/), [`mock/`](mock/), and [`variants/`](variants/).
+[`upload/`](upload/), [`mock/`](mock/), and [`variants/`](variants/), and [`narrated/`](narrated/) (continuous capture, `Cue`, cue-aligned `Audio`, neutral color scheme).

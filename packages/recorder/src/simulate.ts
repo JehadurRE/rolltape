@@ -39,12 +39,21 @@ export function expectedStateCount(actions: readonly Action[]): number {
   return count;
 }
 
+/** Real-time capture data for Set Capture continuous, keyed by action index. */
+export interface ContinuousCapture {
+  waits: Record<
+    number,
+    { durationMs: number; frames: { offsetMs: number; file: string }[] }
+  >;
+}
+
 export function simulateTimeline(options: {
   config: TapeConfig;
   boxes: Record<string, BBox>;
   states: readonly string[];
   title?: string;
   url?: string;
+  continuous?: ContinuousCapture;
 }): RecordingTimeline {
   const { config, boxes, states } = options;
   const timeline: RecordingTimeline = {
@@ -64,6 +73,7 @@ export function simulateTimeline(options: {
     scale: config.scale,
     keys: [],
     chapters: [],
+    cues: [],
     typed: [],
     posterTimes: [],
     locale: config.locale,
@@ -116,7 +126,31 @@ export function simulateTimeline(options: {
     timeline.pointer.push({ t, x, y });
   };
 
+  const actionLabel = (action: Action): string => {
+    switch (action.kind) {
+      case "goto": return `goto:${action.url}`;
+      case "click": return `click:${action.target}`;
+      case "type": return action.target ? `type:${action.target}` : "type";
+      case "key": return `key:${action.key}`;
+      case "hover": return `hover:${action.target}`;
+      case "scroll": return `scroll:${action.direction}`;
+      case "wait": return `wait:${action.text ?? action.target ?? action.timeoutMs}`;
+      case "sleep": return `sleep:${action.ms}`;
+      case "zoom": return `zoom:${action.target}`;
+      case "highlight": return `highlight:${action.target}`;
+      case "drag": return `drag:${action.from}`;
+      case "caption": return `caption:${action.text}`;
+      case "screenshot": return "screenshot";
+      case "upload": return `upload:${action.target}`;
+      default: return action.kind;
+    }
+  };
+  let actionIndex = -1;
   for (const action of config.actions) {
+    actionIndex += 1;
+    if (action.kind !== "cue" && action.kind !== "chapter" && action.kind !== "mock" && action.kind !== "mockHar") {
+      timeline.cues!.push({ t, name: actionLabel(action), kind: "action" });
+    }
     switch (action.kind) {
       case "goto":
         take();
@@ -162,17 +196,34 @@ export function simulateTimeline(options: {
         t += TIMING.scrollHold;
         take();
         break;
-      case "wait":
+      case "wait": {
+        const cont = options.continuous?.waits[actionIndex];
         if (!action.target && !action.text) {
-          t += action.timeoutMs;
+          if (cont) {
+            for (const frame of cont.frames) timeline.frames.push({ t: t + frame.offsetMs, file: frame.file });
+            t += cont.durationMs;
+          } else t += action.timeoutMs;
           break;
         }
-        t += TIMING.waitHold;
-        take();
+        if (cont) {
+          // Continuous: real browser pacing + intermediate frames.
+          for (const frame of cont.frames) timeline.frames.push({ t: t + frame.offsetMs, file: frame.file });
+          t += cont.durationMs;
+          take();
+        } else {
+          t += TIMING.waitHold;
+          take();
+        }
         break;
-      case "sleep":
-        t += action.ms;
+      }
+      case "sleep": {
+        const cont = options.continuous?.waits[actionIndex];
+        if (cont) {
+          for (const frame of cont.frames) timeline.frames.push({ t: t + frame.offsetMs, file: frame.file });
+          t += cont.durationMs;
+        } else t += action.ms;
         break;
+      }
       case "zoom": {
         const box = boxOf(action.target);
         timeline.zooms.push({
@@ -234,6 +285,10 @@ export function simulateTimeline(options: {
         break;
       case "chapter":
         timeline.chapters!.push({ t, name: action.name });
+        timeline.cues!.push({ t, name: action.name, kind: "chapter" });
+        break;
+      case "cue":
+        timeline.cues!.push({ t, name: action.name, kind: "cue" });
         break;
       case "mock":
       case "mockHar":
@@ -248,6 +303,8 @@ export function simulateTimeline(options: {
     throw new Error(`capture produced ${states.length} states but the timeline consumed ${stateIndex}.`);
   }
 
+  timeline.frames.sort((a, b) => a.t - b.t);
+  timeline.cues!.sort((a, b) => a.t - b.t);
   timeline.durationMs = Math.max(t + (config.outroCard?.durationMs ?? 0), 1);
   if (timeline.frames.length === 0) {
     throw new Error("tape did not capture any frames. Add a Goto.");

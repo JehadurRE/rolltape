@@ -10,6 +10,8 @@ export interface AudioTrackInput {
   volume: number;
   fadeMs: number;
   kind: AudioKind;
+  /** Start offset on the exported clock (Audio at=<cue>). Default 0. */
+  startMs?: number;
 }
 
 export interface SfxEvent {
@@ -89,13 +91,16 @@ export function buildAudioGraph(audio: AudioRequest, durationMs: number): AudioG
   audio.tracks.forEach((track, index) => {
     const inputIndex = 1 + inputs.length;
     inputs.push(track.file);
-    const fade = Math.min(track.fadeMs / 1000, duration / 2);
+    const startMs = Math.max(0, Math.round(track.startMs ?? 0));
+    const start = startMs / 1000;
+    const fade = Math.min(track.fadeMs / 1000, Math.max(0, duration - start) / 2);
     const label = `track${index}`;
-    const fadeOutStart = Math.max(0, duration - fade);
+    const fadeOutStart = Math.max(start, duration - fade);
+    const delay = startMs > 0 ? `adelay=${startMs}|${startMs},` : "";
     chains.push(
       `[${inputIndex}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,` +
-        `volume=${track.volume.toFixed(3)},apad,atrim=0:${duration.toFixed(3)},` +
-        `afade=t=in:st=0:d=${fade.toFixed(3)},afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fade.toFixed(3)}[${label}]`,
+        `volume=${track.volume.toFixed(3)},${delay}apad,atrim=0:${duration.toFixed(3)},` +
+        `afade=t=in:st=${start.toFixed(3)}:d=${fade.toFixed(3)},afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fade.toFixed(3)}[${label}]`,
     );
     trackLabels[track.kind].push(label);
   });
@@ -216,7 +221,7 @@ export function renderFfmetadata(chapters: readonly ChapterMark[], durationMs: n
 export function audioFingerprint(audio: AudioRequest | undefined, chapters: readonly ChapterMark[] = []): string {
   const hash = createHash("sha256");
   for (const track of audio?.tracks ?? []) {
-    hash.update(`${track.kind}:${track.volume}:${track.fadeMs}:`);
+    hash.update(`${track.kind}:${track.volume}:${track.fadeMs}:${track.startMs ?? 0}:`);
     try {
       hash.update(readFileSync(track.file));
     } catch {

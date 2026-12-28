@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+
+- Narrated-tour timing. `Cue "<name>"` marks a named point on the exported clock; `rolltape <tape> --cues cues.json` exports every cue, chapter, and action with exact `startMs`/`endMs` for narration alignment. `Audio <file> at=<cue>` (or `@<cue>`) starts a track at a named cue/chapter (fade-in moves with it); unknown or duplicate cue names are positioned validation errors.
+- `Set Capture continuous` (default `steps`, unchanged): real frames are sampled during `Wait`/`Sleep`, intermediate transitions and real browser pacing are preserved, and page animations keep running. Capture cache version 4 stores the intermediate frames and real wait durations.
+
+### Fixed
+
+- Browser theme isolation (#18): `Set Theme` now styles only the video frame/backdrop. Without an explicit `Set ColorScheme`, the website sees a neutral `prefers-color-scheme: no-preference` instead of inheriting the dark frame theme; `Set ColorScheme dark|light` opts the page itself in. Theme variants no longer leak into the page either.
+- Continuous overlapping zoom (#18): auto-zoom spans blend by weight instead of the newest span easing from the viewport center, so back-to-back clicks and typing move the camera continuously with no abrupt recentering.
+- Click-triggered full-page redirect race (#18): post-action evaluate/screenshot waits bounded for the new document and retries on navigation-destroyed execution contexts (and screenshot timeouts mid-navigation) instead of aborting the capture — real HTML form submits render cleanly.
+
 ## 0.6.2
 
 ### Fixed

@@ -25,6 +25,7 @@ export const COMMANDS = [
   "TitleCard",
   "OutroCard",
   "Chapter",
+  "Cue",
   "Audio",
   "Compare",
 ] as const;
@@ -63,6 +64,7 @@ export const SET_KEYS = [
   "Motion",
   "Compare",
   "FollowCursor",
+  "Capture",
 ] as const;
 
 export type SetKey = (typeof SET_KEYS)[number];
@@ -218,6 +220,11 @@ export interface ChapterStatement extends Located {
   name: string;
 }
 
+export interface CueStatement extends Located {
+  type: "cue";
+  name: string;
+}
+
 export type AudioKind = "music" | "voice";
 
 export interface AudioStatement extends Located {
@@ -226,6 +233,8 @@ export interface AudioStatement extends Located {
   volume: number;
   fadeMs: number;
   kind: AudioKind;
+  /** Start this track at a named Cue/Chapter instead of t=0. */
+  atCue?: string;
 }
 
 export interface CompareStatement extends Located {
@@ -258,6 +267,7 @@ export type Statement =
   | TitleCardStatement
   | OutroCardStatement
   | ChapterStatement
+  | CueStatement
   | AudioStatement
   | CompareStatement;
 
@@ -301,8 +311,11 @@ export interface AudioTrack {
   volume: number;
   fadeMs: number;
   kind: AudioKind;
+  atCue?: string;
   loc: SourceSpan;
 }
+
+export type CaptureMode = "steps" | "continuous";
 export type CursorStyle = "smooth" | "none";
 export type CaptionStyleName = "lower-third" | "subtitle" | "minimal";
 export type ColorSchemeName = "light" | "dark" | "no-preference";
@@ -349,7 +362,8 @@ export type Action =
       loc: SourceSpan;
     }
   | { kind: "mockHar"; file: string; loc: SourceSpan }
-  | { kind: "chapter"; name: string; loc: SourceSpan };
+  | { kind: "chapter"; name: string; loc: SourceSpan }
+  | { kind: "cue"; name: string; loc: SourceSpan };
 
 export interface VariantAxis {
   name: string;
@@ -401,6 +415,8 @@ export interface TapeConfig {
   compareMode: CompareMode;
   /** While zoomed, keep following the cursor (spring/smooth camera). */
   followCursor: boolean;
+  /** steps (default, deterministic stills) or continuous (real-time sampling during Wait/Sleep). */
+  capture: CaptureMode;
   titleCard?: CardSpec;
   outroCard?: CardSpec;
   audio: AudioTrack[];
@@ -474,6 +490,12 @@ export interface ChapterMark {
   name: string;
 }
 
+export interface CueMark {
+  t: number;
+  name: string;
+  kind: "cue" | "chapter" | "action";
+}
+
 export interface CardMark {
   title: string;
   subtitle?: string;
@@ -504,6 +526,8 @@ export interface RecordingTimeline {
   keys: KeyMark[];
   /** Chapter marks on the virtual clock (title-card offset included). */
   chapters?: ChapterMark[];
+  /** Cue/Chapter/action timestamps on the exported clock, for narration alignment. */
+  cues?: CueMark[];
   titleCard?: CardMark;
   outroCard?: CardMark;
   /** Typed-character timestamps, for keystroke SFX. */
@@ -544,6 +568,7 @@ export const DEFAULTS = {
   motion: "smooth" as MotionName,
   compareMode: "split" as CompareMode,
   followCursor: false,
+  capture: "steps" as CaptureMode,
 };
 
 export const MAX_ACTION_MS = 30_000;

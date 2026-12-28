@@ -33,6 +33,7 @@ const COMMAND_SET = new Set([
   "TitleCard",
   "OutroCard",
   "Chapter",
+  "Cue",
   "Audio",
   "Compare",
 ]);

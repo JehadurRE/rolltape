@@ -4,6 +4,7 @@ import type {
   AspectPreset,
   AudioTrack,
   CaptionStyleName,
+  CaptureMode,
   CardSpec,
   ColorSchemeName,
   CompareMode,
@@ -92,6 +93,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
   let motion: MotionName = DEFAULTS.motion;
   let compareMode: CompareMode = DEFAULTS.compareMode;
   let followCursor = DEFAULTS.followCursor;
+  let capture: CaptureMode = DEFAULTS.capture;
   let titleCard: CardSpec | undefined;
   let outroCard: CardSpec | undefined;
   const audio: AudioTrack[] = [];
@@ -231,6 +233,9 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             },
             setFollowCursor: (value) => {
               followCursor = value;
+            },
+            setCapture: (value) => {
+              capture = value;
             },
           });
           break;
@@ -431,6 +436,9 @@ export function validateTape(doc: TapeDocument): TapeConfig {
         case "chapter":
           actions.push({ kind: "chapter", name: statement.name, loc: statement.loc });
           break;
+        case "cue":
+          actions.push({ kind: "cue", name: statement.name, loc: statement.loc });
+          break;
         case "audio": {
           if (!statement.file.trim()) issue("Audio needs a file path.", statement.loc.line, statement.loc.column);
           if (statement.volume < 0 || statement.volume > 2) {
@@ -444,6 +452,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
             volume: statement.volume,
             fadeMs: statement.fadeMs,
             kind: statement.kind,
+            ...(statement.atCue !== undefined ? { atCue: statement.atCue } : {}),
             loc: statement.loc,
           });
           break;
@@ -484,6 +493,21 @@ export function validateTape(doc: TapeDocument): TapeConfig {
     } catch (error) {
       if (error instanceof TapeError) issues.push(error);
       else throw error;
+    }
+  }
+
+  {
+    const cueNames = new Map<string, { line: number; column: number }>();
+    for (const action of actions) {
+      if (action.kind !== "cue" && action.kind !== "chapter") continue;
+      if (cueNames.has(action.name)) {
+        issue(`cue/chapter name '${action.name}' is declared more than once; Audio at= would be ambiguous.`, action.loc.line, action.loc.column);
+      } else cueNames.set(action.name, action.loc);
+    }
+    for (const track of audio) {
+      if (track.atCue !== undefined && !cueNames.has(track.atCue)) {
+        issue(`Audio at=${track.atCue} has no matching Cue or Chapter. Add Cue "${track.atCue}" where the track should start.`, track.loc.line, track.loc.column);
+      }
     }
   }
 
@@ -544,6 +568,7 @@ export function validateTape(doc: TapeDocument): TapeConfig {
     motion,
     compareMode,
     followCursor,
+    capture,
     audio,
     outputs,
     actions,
@@ -596,6 +621,7 @@ function applySet(
     setMotion: (value: MotionName) => void;
     setCompareMode: (value: CompareMode) => void;
     setFollowCursor: (value: boolean) => void;
+    setCapture: (value: CaptureMode) => void;
   },
 ): void {
   const { key, value, loc } = statement;
@@ -809,6 +835,12 @@ function applySet(
       else sinks.setFollowCursor(flag);
       break;
     }
+    case "Capture": {
+      const mode = value.trim().toLowerCase();
+      if (mode === "steps" || mode === "continuous") sinks.setCapture(mode);
+      else bad("Capture must be steps or continuous.");
+      break;
+    }
     default:
       bad(`unknown setting '${key}'.`);
   }
@@ -949,10 +981,15 @@ export function estimateDuration(actions: Action[]): number {
   return total;
 }
 
+/**
+ * The website's prefers-color-scheme. Deliberately decoupled from
+ * Set Theme (which styles only the video frame/backdrop): without an
+ * explicit Set ColorScheme the browser stays neutral
+ * (no-preference), so a dark frame never restyles the page.
+ */
 export function effectiveColorScheme(config: TapeConfig): ColorSchemeName {
   if (config.colorSchemeExplicit && config.colorScheme) return config.colorScheme;
-  if (config.theme === "light" || config.theme === "dark") return config.theme;
-  return "dark";
+  return "no-preference";
 }
 
 export function parseAspect(raw: string): AspectName | null {

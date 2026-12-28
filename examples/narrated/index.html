@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Narrated tour example</title>
+<p id="scheme"></p>
+<button id="start">Start</button>
+<button id="next">Next</button>
+<p id="result" hidden>Ready</p>
+<script>
+  document.querySelector('#scheme').textContent =
+    'Browser prefers dark: ' + matchMedia('(prefers-color-scheme: dark)').matches;
+  document.querySelector('#start').onclick = () => {
+    setTimeout(() => { document.querySelector('#result').hidden = false; }, 2500);
+  };
+</script>

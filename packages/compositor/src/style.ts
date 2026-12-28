@@ -63,7 +63,9 @@ export function styleFromConfig(
     captionStyle: config.captionStyle,
     watermark: config.watermark,
     theme,
-    colorScheme: config.colorScheme ?? theme,
+    // Frame/backdrop scheme only; the website scheme is the recorder's
+    // effectiveColorScheme and never leaks from Set Theme.
+    colorScheme: theme,
     aspect: config.aspect,
     aspects: [...config.aspects],
     tapeFile: config.file,

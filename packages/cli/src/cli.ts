@@ -30,7 +30,7 @@ export function buildProgram(): Command {
   program
     .name("rolltape")
     .description("VHS for web apps. Write a short .tape, get a polished product demo.")
-    .version("0.6.2")
+    .version("0.7.0")
     .showHelpAfterError()
     .exitOverride();
 
@@ -129,6 +129,7 @@ export function buildProgram(): Command {
     .option("--allow-outside-paths", "allow Upload/Mock/MockHar/Set Font/Audio/Compare paths outside the tape directory (trusted local use)")
     .option("--variant <pair...>", "render one matrix cell, for example theme=dark")
     .option("--verbose", "print capture and composite progress")
+    .option("--cues <file>", "write exported Cue/Chapter/action timestamps (ms) as JSON for narration alignment")
     .option("--watch", "re-render whenever the tape changes, and serve a preview of the latest output")
     .option("--watch-port <port>", "preview port for --watch (0 picks a free port)", "4317")
     .action(async (file: string, opts: {
@@ -142,6 +143,7 @@ export function buildProgram(): Command {
       verbose?: boolean;
       watch?: boolean;
       watchPort?: string;
+      cues?: string;
     }) => {
       console.log(`${pc.cyan("rolltape")}  ${file}`);
       let maxSize: number | undefined;
@@ -163,6 +165,7 @@ export function buildProgram(): Command {
           allowOutsidePaths: opts.allowOutsidePaths,
           variant: opts.variant,
           verbose: opts.verbose,
+          cuesFile: opts.cues,
           log: (message) => {
             if (opts.verbose) console.log(`${pc.dim("·")} ${message}`);
           },
@@ -171,6 +174,9 @@ export function buildProgram(): Command {
         for (const output of summary.outputs) {
           const budget = output.withinBudget === false ? pc.yellow(" over MaxGifSize") : "";
           console.log(`${pc.green("wrote")}  ${output.file}  ${pc.dim(formatByteSize(output.bytes))}${budget}`);
+        }
+        for (const cueFile of summary.cueFiles ?? []) {
+          console.log(`${pc.green("wrote")}  ${cueFile}  ${pc.dim("cue timestamps")}`);
         }
         if (summary.fromCache.some(Boolean)) {
           console.log(pc.dim("    raw capture reused from .rolltape/cache"));

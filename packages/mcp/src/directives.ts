@@ -139,10 +139,15 @@ const COMMAND_DOCS = {
     summary: "Mark a chapter at this point. Emitted as MP4 chapter metadata and VTT chapter cues; times include any title card.",
     example: 'Chapter "Checkout"',
   },
+  Cue: {
+    syntax: 'Cue "<name>"',
+    summary: "Mark a named narration cue at this point. Exported with Chapter/action times via --cues <file>; Audio at=<name> starts a track here.",
+    example: 'Cue "ready"',
+  },
   Audio: {
-    syntax: "Audio <file> [volume=0.3] [fade=1s] [kind=music|voice]",
-    summary: "Mix background music or a voiceover into MP4 (AAC) and WebM (Opus); GIF/WebP/APNG ignore audio. Music ducks under voice with sidechaincompress, loudnorm targets -16 LUFS. Path is relative to the tape and confined to its directory.",
-    example: "Audio music.mp3 volume=0.3 fade=1s",
+    syntax: "Audio <file> [volume=0.3] [fade=1s] [kind=music|voice] [at=<cue>]",
+    summary: "Mix background music or a voiceover into MP4 (AAC) and WebM (Opus); GIF/WebP/APNG ignore audio. at=<cue> (or @<cue>) starts the track at a named Cue/Chapter for narration alignment. Music ducks under voice with sidechaincompress, loudnorm targets -16 LUFS. Path is relative to the tape and confined to its directory.",
+    example: "Audio narration.mp3 kind=voice at=ready",
   },
   Compare: {
     syntax: "Compare <before.png|before.tape>",
@@ -184,7 +189,7 @@ const SETTING_DOCS = {
   Theme: {
     values: "light | dark | both",
     default: DEFAULTS.theme,
-    summary: "Page color scheme. both renders light and dark.",
+    summary: "Video frame/backdrop theme only; it never sets the website prefers-color-scheme. both renders light and dark frames.",
     example: "Set Theme dark",
   },
   Background: {
@@ -273,9 +278,15 @@ const SETTING_DOCS = {
   },
   ColorScheme: {
     values: "light | dark | no-preference",
-    default: "from Theme",
-    summary: "prefers-color-scheme. Prefer Set Theme unless you need to override it.",
+    default: "no-preference (neutral)",
+    summary: "The website's prefers-color-scheme, decoupled from Set Theme. Without it the page stays neutral; set dark/light only when the page itself should restyle.",
     example: "Set ColorScheme dark",
+  },
+  Capture: {
+    values: "steps | continuous",
+    default: "steps",
+    summary: "steps is the deterministic still-state clock. continuous samples real frames during Wait/Sleep and keeps real browser pacing, for narrated walkthroughs.",
+    example: "Set Capture continuous",
   },
   MaxGifSize: {
     values: "50KB–50MB",

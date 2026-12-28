@@ -44,8 +44,11 @@ export type {
   AudioTrack,
   CardMark,
   CardSpec,
+  CaptureMode,
   ChapterMark,
   ChapterStatement,
+  CueMark,
+  CueStatement,
   CompareMode,
   CompareStatement,
   DeviceName,
@@ -89,3 +92,5 @@ export {
   relocateOutputs,
   suffixOutputs,
 } from "./variants.js";
+export { buildCueManifest } from "./cues.js";
+export type { CueManifest, CueManifestEntry } from "./cues.js";

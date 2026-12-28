@@ -101,6 +101,8 @@ function parseLine(line: string, lineNo: number, file: string, source: string): 
       return parseCard("outroCard", "OutroCard", rest, loc, file, source);
     case "Chapter":
       return parseChapter(rest, loc, file, source);
+    case "Cue":
+      return parseCue(rest, loc, file, source);
     case "Audio":
       return parseAudio(rest, loc, file, source);
     case "Compare":
@@ -521,6 +523,13 @@ function parseChapter(rest: Token[], loc: { line: number; column: number }, file
   return { type: "chapter", name, loc };
 }
 
+function parseCue(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
+  if (rest.length === 0) fail('Cue needs a name, for example Cue "ready".', file, loc.line, loc.column, source);
+  const name = rest.map((token) => token.value).join(" ");
+  if (!name.trim()) fail("Cue name must not be empty.", file, loc.line, loc.column, source);
+  return { type: "cue", name, loc };
+}
+
 function parseAudio(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {
   const first = rest[0];
   if (!first) {
@@ -529,9 +538,16 @@ function parseAudio(rest: Token[], loc: { line: number; column: number }, file: 
   let volume = 0.3;
   let fadeMs = 1000;
   let kind: "music" | "voice" = "music";
+  let atCue: string | undefined;
   const seen = new Set<string>();
   for (const token of rest.slice(1)) {
     const eq = token.value.indexOf("=");
+    if (token.value.startsWith("@") && token.value.length > 1) {
+      if (seen.has("at")) fail("Audio cue is set more than once.", file, loc.line, token.column, source);
+      seen.add("at");
+      atCue = token.value.slice(1);
+      continue;
+    }
     if (token.value === "voice" || token.value === "music") {
       if (seen.has("kind")) fail("Audio kind is set more than once.", file, loc.line, token.column, source);
       seen.add("kind");
@@ -540,7 +556,7 @@ function parseAudio(rest: Token[], loc: { line: number; column: number }, file: 
     }
     if (eq <= 0) {
       fail(
-        `unexpected Audio argument '${token.value}'. Use volume=0.3, fade=1s, or kind=voice.`,
+        `unexpected Audio argument '${token.value}'. Use volume=0.3, fade=1s, kind=voice, or at=<cue>.`,
         file,
         loc.line,
         token.column,
@@ -557,16 +573,21 @@ function parseAudio(rest: Token[], loc: { line: number; column: number }, file: 
       volume = parsed;
     } else if (key === "fade") {
       fadeMs = parseDuration(value, { line: loc.line, column: token.column }, file, source);
+    } else if (key === "at") {
+      if (!value.trim()) fail("Audio at= needs a cue name, for example at=ready.", file, loc.line, token.column, source);
+      atCue = value;
     } else if (key === "kind") {
       if (value !== "music" && value !== "voice") {
         fail(`Audio kind must be music or voice. Got '${value}'.`, file, loc.line, token.column, source);
       }
       kind = value;
     } else {
-      fail(`unknown Audio option '${key}'. Use volume=, fade=, or kind=.`, file, loc.line, token.column, source);
+      fail(`unknown Audio option '${key}'. Use volume=, fade=, kind=, or at=.`, file, loc.line, token.column, source);
     }
   }
-  return { type: "audio", file: first.value, volume, fadeMs, kind, loc };
+  return atCue !== undefined
+    ? { type: "audio", file: first.value, volume, fadeMs, kind, atCue, loc }
+    : { type: "audio", file: first.value, volume, fadeMs, kind, loc };
 }
 
 function parseCompare(rest: Token[], loc: { line: number; column: number }, file: string, source: string): Statement {

@@ -58,7 +58,8 @@ The same `.tape` recording renders to all of these — no re-recording per forma
 | **Interactive HTML player** | `Output demo.html` writes one self-contained file (zero external dependencies, works from `file://`): embedded MP4 + poster, chapter scrubber, captions toggle, click hotspots with seek-on-click, 0.75x–2x speed, fullscreen, keyboard controls. |
 | **Any canvas** | Native size, or exact 16:9 (1920×1080), 1:1 (1080×1080), 9:16 (1080×1920), and 4:3 (1440×1080) via `Set Aspect` — or several at once with `Set Aspects 16:9,1:1,9:16`. |
 | **Subtitles** | `.srt` and `.vtt` caption sidecars with the burned-in timing; the `.vtt` also carries `chapter-N` cues from `Chapter` marks. |
-| **Audio** | `Audio` mixes music/voiceover with fades, music ducked under voice (`sidechaincompress`), loudness-normalised to about −16 LUFS; `Set Sound on` adds click/keystroke SFX at the real timestamps. |
+| **Audio** | `Audio` mixes music/voiceover with fades, music ducked under voice (`sidechaincompress`), loudness-normalised to about −16 LUFS; `Audio … at=<cue>` starts a track at a named `Cue`/`Chapter` for narration alignment, and `--cues cues.json` exports every cue/chapter/action timestamp. `Set Sound on` adds click/keystroke SFX at the real timestamps. |
+| **Narrated tours** | `Set Capture continuous` samples real frames during `Wait`/`Sleep` and keeps real browser pacing (intermediate transitions included); the default `steps` clock stays fast and deterministic. `Set Theme` styles only the video frame — the website `prefers-color-scheme` stays neutral unless you `Set ColorScheme dark`. |
 | **Before/after Compare** | `Compare <before.png\|before.tape>` shows the before state beside the recording, fixed split or animated slider (`Set Compare split\|slider`), with Before/After labels. |
 | **Bangla that renders** | Captions, title cards, and key badges use a font fallback stack with bundled Noto Sans Bengali, so Bangla (and mixed Bangla/English) text shapes correctly instead of tofu — even on CI runners with no Bengali system font. |
 
@@ -287,7 +288,8 @@ Targets are visible text, a CSS selector (`#id`, `.class`, `[attr]`), `role=butt
 | `TitleCard` | `TitleCard "<title>" ["<subtitle>"] [duration]` | Prepend a title card (backdrop + title/subtitle, caption font stack, so Bangla does not tofu) on the virtual clock. Default duration is 2s, maximum 30s. One per tape. |
 | `OutroCard` | `OutroCard "<title>" ["<subtitle>"] [duration]` | Append an outro card after the recording. Default duration is 2s. One per tape. |
 | `Chapter` | `Chapter "<name>"` | Mark a chapter here. Emitted as MP4 chapter metadata and as `chapter-N` cues in the `.vtt` sidecar; times include any title card. |
-| `Audio` | `Audio <file> [volume=0.3] [fade=1s] [kind=music\|voice]` | Mix background music or a voiceover into MP4 (AAC) and WebM (Opus); GIF/WebP/APNG ignore audio. `fade` is fade in and out. Music ducks under `kind=voice` (`sidechaincompress`), and the mix is `loudnorm`ed to about -16 LUFS. Repeat for music + voice. Path is confined to the tape directory. |
+| `Cue` | `Cue "<name>"` | Mark a named narration cue here. Exported by `--cues <file>` (with chapter/action times); `Audio … at=<name>` starts a track at this point. Names must be unique across cues/chapters. |
+| `Audio` | `Audio <file> [volume=0.3] [fade=1s] [kind=music\|voice] [at=<cue>]` | Mix background music or a voiceover into MP4 (AAC) and WebM (Opus); GIF/WebP/APNG ignore audio. `at=<cue>` (or `@<cue>`) starts the track at a named `Cue`/`Chapter` instead of t=0. `fade` is fade in and out. Music ducks under `kind=voice` (`sidechaincompress`), and the mix is `loudnorm`ed to about -16 LUFS. Repeat for music + voice. Path is confined to the tape directory. |
 | `Compare` | `Compare <before.png\|before.tape>` | Before/after: a before image, or a `.tape` recorded for its last frame, shown beside the recording with Before/After labels. Layout is `Set Compare`. Path is confined to the tape directory. |
 | `Variant` | `Variant <name=a,b> [name=a,b...]` | Render every combination. Each `Goto` receives `rt.<name>` query parameters. Output names gain a suffix such as `launch-dark-bn.png`. |
 
@@ -304,6 +306,24 @@ Upload "#file-input" demo/sample.docx
 
 `Mock` makes a demo deterministic when the real API is down, slow, or not safe to call from CI: the response comes from the tape, so the recording is the same offline. Fixture contents are part of the capture cache key — edit the fixture and the next render re-records. **Fixtures must not contain real tokens or secrets**; they are committed next to the tape. rolltape never logs request headers. `Upload` is for flows behind a hidden file input, such as a `.docx` converter: name the input and the file, and the page reacts as if a user picked it. Files a tape reads (`Upload`, `Mock` fixtures, `MockHar`, a `Set Font` file, `Audio`, `Compare`) are confined to the tape's directory by default — `..`, absolute paths outside it, and symlinks pointing out are positioned errors, so an untrusted tape cannot read arbitrary host files. Trusted local tapes can opt out with `rolltape demo.tape --allow-outside-paths` (also on `rolltape check`); the GitHub Action has no opt-out.
 
+### Narrated tours: cues, cue-aligned audio, continuous capture
+
+```tape
+Output tour.mp4
+Set Capture continuous
+Audio narration-ready.mp3 kind=voice at=ready
+Audio music.mp3 volume=0.2
+
+Goto http://localhost:3000
+Click "Start"
+Wait text="Ready" 5s
+Cue "ready"
+Chapter "Results"
+Click "Next"
+```
+
+`Cue "<name>"` marks a point on the exported clock. `rolltape tour.tape --cues cues.json` writes every cue, chapter, and action with exact `startMs`/`endMs`, so a voice track can be cut to the frame where the action lands; `Audio <file> at=<cue>` (or `@<cue>`) starts that track at the cue instead of t=0. With `Set Capture continuous`, `Wait` and `Sleep` keep their real browser duration and intermediate frames are sampled while they run, so a 2.5s spinner stays 2.5s in the export. The default `Set Capture steps` is unchanged: fast, deterministic still states on a virtual clock.
+
 ### Settings
 
 | Key | Values | Default | |
@@ -312,8 +332,9 @@ Upload "#file-input" demo/sample.docx
 | `Width` | 200–3840 | `1280` | Viewport width in pixels. |
 | `Height` | 200–2160 | `800` | Viewport height in pixels. |
 | `Fps` | 1–60 | `24` | Frames per second. `Set Fps 60` is allowed for MP4/WebM/WebP/APNG; GIF output stays capped at 15 fps and 1200px wide. Higher fps composites and encodes more frames, so render time grows with it. |
-| `Theme` | `light`, `dark`, `both` | `dark` | Page color scheme. `both` renders light and dark. |
-| `ColorScheme` | `light`, `dark`, `no-preference` | from `Theme` | `prefers-color-scheme`, when you need to override `Theme`. |
+| `Theme` | `light`, `dark`, `both` | `dark` | Video frame/backdrop theme only — it never sets the website `prefers-color-scheme`. `both` renders light and dark frames. |
+| `ColorScheme` | `light`, `dark`, `no-preference` | `no-preference` | The website's `prefers-color-scheme`, decoupled from `Theme`. Neutral by default; `Set ColorScheme dark` is how a page itself opts into dark styling. |
+| `Capture` | `steps`, `continuous` | `steps` | `steps` is the deterministic still-state virtual clock. `continuous` samples real frames during `Wait`/`Sleep`, preserves intermediate transitions and real browser pacing, and keeps page animations running — for narrated walkthroughs. |
 | `Locale` | BCP 47 tag | `en-US` | Browser locale passed to Playwright. `en` is sent as `en-US`, `bn` as `bn-BD`. |
 | `Background` | color or `linear-gradient()` | theme backdrop | Padding behind the window. See the two presets below. |
 | `Padding` | 0–400 | `72` | Pixels of backdrop around the window. |

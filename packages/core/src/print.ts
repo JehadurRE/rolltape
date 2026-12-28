@@ -74,9 +74,12 @@ export function printStatement(statement: Statement): string {
     }
     case "chapter":
       return `Chapter ${quoteTape(statement.name)}`;
+    case "cue":
+      return `Cue ${quoteTape(statement.name)}`;
     case "audio": {
       const kind = statement.kind === "voice" ? " kind=voice" : "";
-      return `Audio ${quoteTape(statement.file)} volume=${statement.volume} fade=${formatDuration(statement.fadeMs)}${kind}`;
+      const at = statement.atCue ? ` at=${statement.atCue}` : "";
+      return `Audio ${quoteTape(statement.file)} volume=${statement.volume} fade=${formatDuration(statement.fadeMs)}${kind}${at}`;
     }
     case "compare":
       return `Compare ${quoteTape(statement.file)}`;

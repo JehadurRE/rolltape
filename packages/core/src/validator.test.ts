@@ -20,8 +20,9 @@ Set Theme both
     expect(config.windowFrame).toBe("macos");
     const variants = expandVariants(config);
     expect(variants.map((item) => item.values.theme)).toEqual(["light", "dark"]);
-    expect(variants[0]?.config.colorScheme).toBe("light");
-    expect(variants[1]?.config.colorScheme).toBe("dark");
+    // Theme variants style the frame only; the website scheme stays neutral.
+    expect(variants[0]?.config.colorScheme).toBe("no-preference");
+    expect(variants[1]?.config.colorScheme).toBe("no-preference");
     expect(variants[0]?.config.outputs[0]?.file).toBe("rolltape.gif");
   });
 
